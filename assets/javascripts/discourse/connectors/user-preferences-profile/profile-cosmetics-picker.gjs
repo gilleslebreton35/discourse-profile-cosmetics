@@ -10,6 +10,14 @@ import { popupAjaxError } from "discourse/lib/ajax-error";
 const eq = (a, b) => a === b;
 const not = (v) => !v;
 
+const COLOR_PRESETS = [
+  { label: "Émeraude", hex: "#0a1d17" },
+  { label: "Nuit bleue", hex: "#0f1526" },
+  { label: "Prune", hex: "#1c1026" },
+  { label: "Ambre", hex: "#1c160e" },
+  { label: "Ardoise", hex: "#111214" },
+];
+
 export default class ProfileCosmeticsPicker extends Component {
   @service currentUser;
   @service siteSettings;
@@ -18,7 +26,7 @@ export default class ProfileCosmeticsPicker extends Component {
   @tracked loading = true;
   @tracked saving = false;
   @tracked savedNotice = false;
-  @tracked activeSlot = "avatar_frame";
+  @tracked activeSlot = "card_banner";
 
   @tracked items = [];
   @tracked metrics = null;
@@ -26,9 +34,12 @@ export default class ProfileCosmeticsPicker extends Component {
   @tracked isStaff = false;
 
   @tracked selection = {
+    card_banner: "",
     avatar_frame: "",
     name_plate: "",
     card_effect: "",
+    card_color: "#0a1d17",
+    status_text: "",
   };
   @tracked customUrlInput = "";
 
@@ -38,6 +49,8 @@ export default class ProfileCosmeticsPicker extends Component {
   @tracked adminUnlockType = "free";
   @tracked adminUnlockThreshold = 1;
   @tracked addingAdminItem = false;
+
+  colorPresets = COLOR_PRESETS;
 
   constructor() {
     super(...arguments);
@@ -83,6 +96,15 @@ export default class ProfileCosmeticsPicker extends Component {
     return this.selection[this.activeSlot] || "";
   }
 
+  get previewCardColor() {
+    const color = this.selection.card_color || "";
+    return /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#0a1d17";
+  }
+
+  get previewStyle() {
+    return `--dpc-preview-bg: ${this.previewCardColor}; background-color: ${this.previewCardColor};`;
+  }
+
   get previewUrls() {
     const byId = Object.fromEntries(this.items.map((i) => [i.id, i.url]));
     const resolve = (val) => {
@@ -96,6 +118,7 @@ export default class ProfileCosmeticsPicker extends Component {
     };
 
     return {
+      cardBanner: resolve(this.selection.card_banner),
       avatarFrame: resolve(this.selection.avatar_frame),
       namePlate: resolve(this.selection.name_plate),
       cardEffect: resolve(this.selection.card_effect),
@@ -107,6 +130,10 @@ export default class ProfileCosmeticsPicker extends Component {
     return tpl.replace("{size}", "120");
   }
 
+  get displayName() {
+    return this.currentUser?.name || this.currentUser?.username || "";
+  }
+
   async _loadCatalog() {
     this.loading = true;
     try {
@@ -116,9 +143,12 @@ export default class ProfileCosmeticsPicker extends Component {
       this.allowCustomUrls = Boolean(data.allow_custom_urls);
       this.isStaff = Boolean(data.is_staff);
       this.selection = {
+        card_banner: data.selection?.card_banner || "",
         avatar_frame: data.selection?.avatar_frame || "",
         name_plate: data.selection?.name_plate || "",
         card_effect: data.selection?.card_effect || "",
+        card_color: data.selection?.card_color || "#0a1d17",
+        status_text: data.selection?.status_text || "",
       };
       this._syncCustomInput();
     } catch (e) {
@@ -159,6 +189,26 @@ export default class ProfileCosmeticsPicker extends Component {
     const nextVal = cleaned ? `custom:${cleaned}` : "";
     this.selection = { ...this.selection, [this.activeSlot]: nextVal };
     this.savedNotice = false;
+  }
+
+  @action
+  updateStatusText(event) {
+    this.selection = {
+      ...this.selection,
+      status_text: event.target.value.slice(0, 40),
+    };
+    this.savedNotice = false;
+  }
+
+  @action
+  setCardColor(hex) {
+    this.selection = { ...this.selection, card_color: hex };
+    this.savedNotice = false;
+  }
+
+  @action
+  onColorInput(event) {
+    this.setCardColor(event.target.value);
   }
 
   @action
@@ -261,13 +311,13 @@ export default class ProfileCosmeticsPicker extends Component {
 
         {{#if this.savedNotice}}
           <p class="dpc-saved-notice">
-            ✓ Effets enregistrés ! Rechargez la page pour les voir partout.
+            ✓ Effets enregistrés ! Rechargez la page (Ctrl + F5) pour voir votre nouvelle carte.
           </p>
         {{/if}}
 
         <div class="dpc-layout">
-          {{! APERÇU EN DIRECT DE LA CARTE }}
-          <div class="dpc-preview-card">
+          {{! APERÇU EN DIRECT FIDÈLE AU RENDU FINAL }}
+          <div class="dpc-preview-card" style={{this.previewStyle}}>
             {{#if this.previewUrls.cardEffect}}
               <img
                 src={{this.previewUrls.cardEffect}}
@@ -276,20 +326,38 @@ export default class ProfileCosmeticsPicker extends Component {
               />
             {{/if}}
 
-            <div class="dpc-preview-banner"></div>
-            <div class="dpc-preview-body">
-              <div class="dpc-preview-avatar-wrap">
+            <div class="dpc-preview-banner">
+              {{#if this.previewUrls.cardBanner}}
                 <img
-                  src={{this.userAvatarUrl}}
-                  alt={{this.currentUser.username}}
-                  class="dpc-preview-avatar"
+                  src={{this.previewUrls.cardBanner}}
+                  alt=""
+                  class="dpc-preview-banner-img"
                 />
-                {{#if this.previewUrls.avatarFrame}}
+              {{/if}}
+            </div>
+
+            <div class="dpc-preview-body">
+              <div class="dpc-preview-top-row">
+                <div class="dpc-preview-avatar-wrap">
                   <img
-                    src={{this.previewUrls.avatarFrame}}
-                    alt=""
-                    class="dpc-preview-frame"
+                    src={{this.userAvatarUrl}}
+                    alt={{this.currentUser.username}}
+                    class="dpc-preview-avatar"
                   />
+                  {{#if this.previewUrls.avatarFrame}}
+                    <img
+                      src={{this.previewUrls.avatarFrame}}
+                      alt=""
+                      class="dpc-preview-frame"
+                    />
+                  {{/if}}
+                  <span class="dpc-preview-online-dot"></span>
+                </div>
+
+                {{#if this.selection.status_text}}
+                  <div class="dpc-preview-bubble">
+                    <span>{{this.selection.status_text}}</span>
+                  </div>
                 {{/if}}
               </div>
 
@@ -302,21 +370,76 @@ export default class ProfileCosmeticsPicker extends Component {
                       class="dpc-preview-plate-bg"
                     />
                     <span class="dpc-preview-name-text">
-                      @{{this.currentUser.username}}
+                      {{this.displayName}}
                     </span>
                   </span>
                 {{else}}
                   <span class="dpc-preview-name">
-                    @{{this.currentUser.username}}
+                    {{this.displayName}}
                   </span>
                 {{/if}}
               </div>
+
+              <div class="dpc-preview-handle-row">
+                <span class="dpc-preview-handle">{{this.currentUser.username}}</span>
+                <span class="dpc-preview-tag">🎲 Membre</span>
+              </div>
+
+              {{#if this.metrics}}
+                <div class="dpc-preview-stats">
+                  <strong>{{this.metrics.records}}</strong> records ·
+                  <strong>{{this.metrics.victories}}</strong> victoires ·
+                  <strong>{{this.metrics.games_played}}</strong> parties
+                </div>
+              {{/if}}
             </div>
           </div>
 
-          {{! GALERIE DE SÉLECTION }}
+          {{! RÉGLAGES ET GALERIE }}
           <div class="dpc-selector">
+            <div class="dpc-extra-controls">
+              <label class="dpc-field">
+                <span>💬 Bulle de statut (optionnel, 40 car. max)</span>
+                <input
+                  type="text"
+                  maxlength="40"
+                  class="dpc-input"
+                  placeholder="Ex : Dispo pour une partie ce soir !"
+                  value={{this.selection.status_text}}
+                  {{on "input" this.updateStatusText}}
+                />
+              </label>
+
+              <div class="dpc-field">
+                <span>🎨 Couleur de la carte</span>
+                <div class="dpc-color-row">
+                  <input
+                    type="color"
+                    class="dpc-color-picker"
+                    value={{this.previewCardColor}}
+                    {{on "input" this.onColorInput}}
+                  />
+                  {{#each this.colorPresets key="hex" as |preset|}}
+                    <button
+                      type="button"
+                      class="dpc-color-swatch {{if (eq this.previewCardColor preset.hex) 'is-active'}}"
+                      style="background-color: {{preset.hex}};"
+                      title={{preset.label}}
+                      {{on "click" (fn this.setCardColor preset.hex)}}
+                    ></button>
+                  {{/each}}
+                </div>
+              </div>
+            </div>
+
             <div class="dpc-slot-tabs">
+              <button
+                type="button"
+                class="dpc-slot-tab {{if (eq this.activeSlot 'card_banner') 'is-active'}}"
+                {{on "click" (fn this.setSlot "card_banner")}}
+              >
+                🖼️ Bannière
+              </button>
               <button
                 type="button"
                 class="dpc-slot-tab {{if (eq this.activeSlot 'avatar_frame') 'is-active'}}"
@@ -392,7 +515,7 @@ export default class ProfileCosmeticsPicker extends Component {
                   <input
                     type="text"
                     class="dpc-input"
-                    placeholder="Ou collez votre propre URL GIF/WebP (/uploads/... ou https://...)"
+                    placeholder="Collez votre URL GIF/WebP (/uploads/... ou https://...)"
                     value={{this.customUrlInput}}
                     {{on "input" this.updateCustomUrl}}
                   />
@@ -413,7 +536,7 @@ export default class ProfileCosmeticsPicker extends Component {
                     <input
                       type="text"
                       class="dpc-input"
-                      placeholder="Nom (ex : Anneau de feu)"
+                      placeholder="Nom (ex : Forêt animée)"
                       value={{this.adminName}}
                       {{on "input" (fn this.updateAdminField "adminName")}}
                     />
