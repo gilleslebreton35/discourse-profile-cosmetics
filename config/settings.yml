@@ -1,0 +1,10 @@
+plugins:
+  profile_cosmetics_enabled:
+    default: true
+    client: true
+  profile_cosmetics_allow_custom_urls:
+    default: true
+    client: true
+  profile_cosmetics_show_in_posts:
+    default: true
+    client: true
