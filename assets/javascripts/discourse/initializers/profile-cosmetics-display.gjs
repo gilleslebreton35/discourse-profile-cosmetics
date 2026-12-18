@@ -25,42 +25,22 @@ function applyCosmeticsToElement(el, cosmetics) {
 
 export default apiInitializer("1.14.0", (api) => {
   const siteSettings = api.container.lookup("service:site-settings");
-  if (!siteSettings?.profile_cosmetics_enabled) {
+  if (
+    !siteSettings?.profile_cosmetics_enabled ||
+    !siteSettings?.profile_cosmetics_show_in_posts
+  ) {
     return;
   }
 
-  // 1. Affichage dans les messages du forum
-  if (siteSettings.profile_cosmetics_show_in_posts) {
-    api.decorateCookedElement(
-      (elem, helper) => {
-        const post = helper?.getModel?.();
-        const cosmetics = post?.user_profile_cosmetics;
-        const article = elem.closest("article.boxed, .topic-post");
-        if (article) {
-          applyCosmeticsToElement(article, cosmetics);
-        }
-      },
-      { id: "discourse-profile-cosmetics-post" }
-    );
-  }
-
-  // 2. Affichage sur la carte profil (#user-card)
-  const userCardController = api.container.lookup("controller:user-card");
-  if (userCardController) {
-    const observer = new MutationObserver(() => {
-      const card = document.getElementById("user-card");
-      if (!card || !card.classList.contains("show")) {
-        return;
+  api.decorateCookedElement(
+    (elem, helper) => {
+      const post = helper?.getModel?.();
+      const cosmetics = post?.user_profile_cosmetics;
+      const article = elem.closest("article.boxed, .topic-post");
+      if (article) {
+        applyCosmeticsToElement(article, cosmetics);
       }
-      const cosmetics = userCardController.model?.profile_cosmetics || null;
-      applyCosmeticsToElement(card, cosmetics);
-    });
-
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["class"],
-    });
-  }
+    },
+    { id: "discourse-profile-cosmetics-post" }
+  );
 });
