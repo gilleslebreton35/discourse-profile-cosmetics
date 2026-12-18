@@ -14,7 +14,7 @@ class ProfileCosmeticsController < ::ApplicationController
         )
       end
 
-    cf = current_user.custom_fields || {}
+    cf = ProfileCosmeticCatalog.raw_fields_for_user(current_user)
 
     render_json_dump(
       items: items,
