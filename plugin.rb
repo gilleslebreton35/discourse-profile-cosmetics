@@ -1,6 +1,6 @@
 # name: discourse-profile-cosmetics
-# about: Personnalisation animée des cartes profil et messages (cadres d'avatar, plaques de pseudo, effets) avec système de déblocage
-# version: 1.0.0
+# about: Personnalisation animée des cartes profil (bannière, bulle de statut, couleur, cadres d'avatar, plaques, effets) avec déblocage
+# version: 1.2.0
 # authors: Gilles
 
 enabled_site_setting :profile_cosmetics_enabled
@@ -13,6 +13,9 @@ after_initialize do
   register_user_custom_field_type("dpc_avatar_frame", :string)
   register_user_custom_field_type("dpc_name_plate", :string)
   register_user_custom_field_type("dpc_card_effect", :string)
+  register_user_custom_field_type("dpc_card_banner", :string)
+  register_user_custom_field_type("dpc_card_color", :string)
+  register_user_custom_field_type("dpc_status_text", :string)
 
   %i[user_card user].each do |serializer_name|
     add_to_serializer(serializer_name, :profile_cosmetics) do
