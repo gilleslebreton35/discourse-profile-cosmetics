@@ -13,6 +13,7 @@ const not = (v) => !v;
 export default class ProfileCosmeticsPicker extends Component {
   @service currentUser;
   @service siteSettings;
+  @service router;
 
   @tracked loading = true;
   @tracked saving = false;
@@ -31,7 +32,7 @@ export default class ProfileCosmeticsPicker extends Component {
   };
   @tracked customUrlInput = "";
 
-  // Formulaire admin d'ajout au catalogue
+  // Ajout admin au catalogue
   @tracked adminName = "";
   @tracked adminUrl = "";
   @tracked adminUnlockType = "free";
@@ -46,15 +47,31 @@ export default class ProfileCosmeticsPicker extends Component {
   }
 
   get targetUser() {
-    return this.args.outletArgs?.model;
+    return this.args.outletArgs?.model || this.args.model || null;
+  }
+
+  get isOwnPreferences() {
+    if (!this.currentUser) {
+      return false;
+    }
+    if (this.targetUser) {
+      return this.targetUser.id === this.currentUser.id;
+    }
+    const url = (
+      this.router?.currentURL ||
+      window.location.pathname ||
+      ""
+    ).toLowerCase();
+    const myUsername = (this.currentUser.username || "").toLowerCase();
+    return (
+      url.includes("/my/preferences") ||
+      url.includes(`/u/${myUsername}/preferences`)
+    );
   }
 
   get canRender() {
     return Boolean(
-      this.siteSettings?.profile_cosmetics_enabled &&
-        this.currentUser &&
-        this.targetUser &&
-        this.currentUser.id === this.targetUser.id
+      this.siteSettings?.profile_cosmetics_enabled && this.isOwnPreferences
     );
   }
 
@@ -168,8 +185,14 @@ export default class ProfileCosmeticsPicker extends Component {
 
   @action
   async addAdminItem(event) {
-    event.preventDefault();
+    event?.preventDefault?.();
     if (this.addingAdminItem) {
+      return;
+    }
+    const name = this.adminName.trim();
+    const url = this.adminUrl.trim();
+    if (!name || !url) {
+      window.alert("Indiquez un nom et une URL GIF/WebP.");
       return;
     }
     this.addingAdminItem = true;
@@ -178,10 +201,10 @@ export default class ProfileCosmeticsPicker extends Component {
         type: "POST",
         data: {
           slot: this.activeSlot,
-          name: this.adminName,
-          url: this.adminUrl,
+          name,
+          url,
           unlock_type: this.adminUnlockType,
-          unlock_threshold: this.adminUnlockThreshold,
+          unlock_threshold: parseInt(this.adminUnlockThreshold, 10) || 0,
         },
       });
       this.adminName = "";
@@ -367,7 +390,7 @@ export default class ProfileCosmeticsPicker extends Component {
               {{#if this.allowCustomUrls}}
                 <div class="dpc-custom-url-row">
                   <input
-                    type="url"
+                    type="text"
                     class="dpc-input"
                     placeholder="Ou collez votre propre URL GIF/WebP (/uploads/... ou https://...)"
                     value={{this.customUrlInput}}
@@ -384,7 +407,7 @@ export default class ProfileCosmeticsPicker extends Component {
               {{/if}}
 
               {{#if this.isStaff}}
-                <form class="dpc-admin-form" {{on "submit" this.addAdminItem}}>
+                <div class="dpc-admin-form">
                   <strong>Admin : ajouter un cosmétique dans cet onglet</strong>
                   <div class="dpc-admin-fields">
                     <input
@@ -392,7 +415,6 @@ export default class ProfileCosmeticsPicker extends Component {
                       class="dpc-input"
                       placeholder="Nom (ex : Anneau de feu)"
                       value={{this.adminName}}
-                      required
                       {{on "input" (fn this.updateAdminField "adminName")}}
                     />
                     <input
@@ -400,7 +422,6 @@ export default class ProfileCosmeticsPicker extends Component {
                       class="dpc-input"
                       placeholder="URL du GIF/WebP (/uploads/...)"
                       value={{this.adminUrl}}
-                      required
                       {{on "input" (fn this.updateAdminField "adminUrl")}}
                     />
                     <select
@@ -408,11 +429,21 @@ export default class ProfileCosmeticsPicker extends Component {
                       value={{this.adminUnlockType}}
                       {{on "change" (fn this.updateAdminField "adminUnlockType")}}
                     >
-                      <option value="free">Libre (tous)</option>
-                      <option value="games_played">Nb de parties</option>
-                      <option value="victories">Nb de victoires</option>
-                      <option value="records">Nb de records #1</option>
-                      <option value="staff">Staff uniquement</option>
+                      <option value="free" selected={{eq this.adminUnlockType "free"}}>
+                        Libre (tous)
+                      </option>
+                      <option value="games_played" selected={{eq this.adminUnlockType "games_played"}}>
+                        Nb de parties
+                      </option>
+                      <option value="victories" selected={{eq this.adminUnlockType "victories"}}>
+                        Nb de victoires
+                      </option>
+                      <option value="records" selected={{eq this.adminUnlockType "records"}}>
+                        Nb de records #1
+                      </option>
+                      <option value="staff" selected={{eq this.adminUnlockType "staff"}}>
+                        Staff uniquement
+                      </option>
                     </select>
                     <input
                       type="number"
@@ -423,14 +454,15 @@ export default class ProfileCosmeticsPicker extends Component {
                       {{on "input" (fn this.updateAdminField "adminUnlockThreshold")}}
                     />
                     <button
-                      type="submit"
+                      type="button"
                       class="btn btn-default"
                       disabled={{this.addingAdminItem}}
+                      {{on "click" this.addAdminItem}}
                     >
                       + Ajouter
                     </button>
                   </div>
-                </form>
+                </div>
               {{/if}}
             {{/if}}
           </div>
