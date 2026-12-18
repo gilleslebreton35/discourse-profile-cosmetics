@@ -24,7 +24,10 @@ class ProfileCosmeticsController < ::ApplicationController
       selection: {
         avatar_frame: cf["dpc_avatar_frame"].to_s,
         name_plate: cf["dpc_name_plate"].to_s,
-        card_effect: cf["dpc_card_effect"].to_s
+        card_effect: cf["dpc_card_effect"].to_s,
+        card_banner: cf["dpc_card_banner"].to_s,
+        card_color: cf["dpc_card_color"].to_s,
+        status_text: cf["dpc_status_text"].to_s
       }
     )
   end
@@ -61,6 +64,26 @@ class ProfileCosmeticsController < ::ApplicationController
         end
 
         current_user.custom_fields[field_key] = item["id"]
+      end
+    end
+
+    if params.key?(:card_color)
+      raw_color = params[:card_color].to_s.strip
+      if raw_color.blank?
+        current_user.custom_fields.delete("dpc_card_color")
+      elsif ProfileCosmeticCatalog.safe_hex_color?(raw_color)
+        current_user.custom_fields["dpc_card_color"] = raw_color
+      else
+        return render_json_error("Couleur invalide (format attendu : #RRGGBB).", status: 422)
+      end
+    end
+
+    if params.key?(:status_text)
+      raw_status = params[:status_text].to_s.strip.gsub(/\s+/, " ")
+      if raw_status.blank?
+        current_user.custom_fields.delete("dpc_status_text")
+      else
+        current_user.custom_fields["dpc_status_text"] = raw_status.truncate(40)
       end
     end
 
