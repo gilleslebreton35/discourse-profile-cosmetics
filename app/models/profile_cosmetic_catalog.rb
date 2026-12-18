@@ -5,6 +5,7 @@ class ProfileCosmeticCatalog
   STORE_KEY = "catalog_items_v1"
 
   SLOTS = %w[avatar_frame name_plate card_effect].freeze
+  FIELD_KEYS = SLOTS.map { |slot| "dpc_#{slot}" }.freeze
   UNLOCK_TYPES = %w[free staff games_played victories records].freeze
 
   def self.all_items
@@ -23,6 +24,22 @@ class ProfileCosmeticCatalog
     return false if str.match?(/["'()\s\\]/)
 
     true
+  end
+
+  def self.raw_fields_for_user(user)
+    return {} if user.blank? || user.id.blank?
+
+    cf = user.custom_fields
+    return {} if cf.nil?
+
+    if defined?(::HasCustomFields::PreloadedProxy) &&
+         cf.is_a?(::HasCustomFields::PreloadedProxy)
+      return ::UserCustomField.where(user_id: user.id, name: FIELD_KEYS).pluck(:name, :value).to_h
+    end
+
+    FIELD_KEYS.each_with_object({}) { |key, hash| hash[key] = cf[key] }
+  rescue ::HasCustomFields::NotPreloadedError
+    ::UserCustomField.where(user_id: user.id, name: FIELD_KEYS).pluck(:name, :value).to_h
   end
 
   def self.user_metrics(user)
@@ -88,8 +105,16 @@ class ProfileCosmeticCatalog
   def self.resolved_for_user(user)
     return nil if user.blank?
 
-    cf = user.custom_fields || {}
-    items_by_id = all_items.index_by { |i| i["id"].to_s }
+    cf = raw_fields_for_user(user)
+    return nil if cf.values.all?(&:blank?)
+
+    needs_catalog =
+      SLOTS.any? do |slot|
+        val = cf["dpc_#{slot}"].to_s.strip
+        val.present? && !val.start_with?("custom:")
+      end
+
+    items_by_id = needs_catalog ? all_items.index_by { |i| i["id"].to_s } : {}
 
     result = {}
     SLOTS.each do |slot|
@@ -97,7 +122,7 @@ class ProfileCosmeticCatalog
       next if val.blank?
 
       if val.start_with?("custom:")
-        url = val.delete_prefix("custom:")
+        url = val.delete_prefix("custom:").strip
         result[slot] = url if SiteSetting.profile_cosmetics_allow_custom_urls && safe_url?(url)
       elsif items_by_id[val]
         result[slot] = items_by_id[val]["url"]
