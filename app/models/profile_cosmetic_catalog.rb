@@ -4,8 +4,9 @@ class ProfileCosmeticCatalog
   PLUGIN_NAME = "discourse-profile-cosmetics"
   STORE_KEY = "catalog_items_v1"
 
-  SLOTS = %w[avatar_frame name_plate card_effect].freeze
-  FIELD_KEYS = SLOTS.map { |slot| "dpc_#{slot}" }.freeze
+  SLOTS = %w[avatar_frame name_plate card_effect card_banner].freeze
+  EXTRA_KEYS = %w[dpc_card_color dpc_status_text].freeze
+  FIELD_KEYS = (SLOTS.map { |slot| "dpc_#{slot}" } + EXTRA_KEYS).freeze
   UNLOCK_TYPES = %w[free staff games_played victories records].freeze
 
   def self.all_items
@@ -24,6 +25,10 @@ class ProfileCosmeticCatalog
     return false if str.match?(/["'()\s\\]/)
 
     true
+  end
+
+  def self.safe_hex_color?(color)
+    color.to_s.strip.match?(/\A#[0-9a-fA-F]{6}\z/)
   end
 
   def self.raw_fields_for_user(user)
@@ -128,6 +133,12 @@ class ProfileCosmeticCatalog
         result[slot] = items_by_id[val]["url"]
       end
     end
+
+    card_color = cf["dpc_card_color"].to_s.strip
+    result["card_color"] = card_color if safe_hex_color?(card_color)
+
+    status_text = cf["dpc_status_text"].to_s.strip.truncate(40)
+    result["status_text"] = status_text if status_text.present?
 
     result.presence
   end
