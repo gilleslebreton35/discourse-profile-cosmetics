@@ -1,0 +1,441 @@
+import Component from "@glimmer/component";
+import { tracked } from "@glimmer/tracking";
+import { action } from "@ember/object";
+import { service } from "@ember/service";
+import { fn } from "@ember/helper";
+import { on } from "@ember/modifier";
+import { ajax } from "discourse/lib/ajax";
+import { popupAjaxError } from "discourse/lib/ajax-error";
+
+const eq = (a, b) => a === b;
+const not = (v) => !v;
+
+export default class ProfileCosmeticsPicker extends Component {
+  @service currentUser;
+  @service siteSettings;
+
+  @tracked loading = true;
+  @tracked saving = false;
+  @tracked savedNotice = false;
+  @tracked activeSlot = "avatar_frame";
+
+  @tracked items = [];
+  @tracked metrics = null;
+  @tracked allowCustomUrls = true;
+  @tracked isStaff = false;
+
+  @tracked selection = {
+    avatar_frame: "",
+    name_plate: "",
+    card_effect: "",
+  };
+  @tracked customUrlInput = "";
+
+  // Formulaire admin d'ajout au catalogue
+  @tracked adminName = "";
+  @tracked adminUrl = "";
+  @tracked adminUnlockType = "free";
+  @tracked adminUnlockThreshold = 1;
+  @tracked addingAdminItem = false;
+
+  constructor() {
+    super(...arguments);
+    if (this.canRender) {
+      this._loadCatalog();
+    }
+  }
+
+  get targetUser() {
+    return this.args.outletArgs?.model;
+  }
+
+  get canRender() {
+    return Boolean(
+      this.siteSettings?.profile_cosmetics_enabled &&
+        this.currentUser &&
+        this.targetUser &&
+        this.currentUser.id === this.targetUser.id
+    );
+  }
+
+  get slotItems() {
+    return this.items.filter((item) => item.slot === this.activeSlot);
+  }
+
+  get currentSlotValue() {
+    return this.selection[this.activeSlot] || "";
+  }
+
+  get previewUrls() {
+    const byId = Object.fromEntries(this.items.map((i) => [i.id, i.url]));
+    const resolve = (val) => {
+      if (!val) {
+        return null;
+      }
+      if (val.startsWith("custom:")) {
+        return val.slice("custom:".length);
+      }
+      return byId[val] || null;
+    };
+
+    return {
+      avatarFrame: resolve(this.selection.avatar_frame),
+      namePlate: resolve(this.selection.name_plate),
+      cardEffect: resolve(this.selection.card_effect),
+    };
+  }
+
+  get userAvatarUrl() {
+    const tpl = this.currentUser?.avatar_template || "";
+    return tpl.replace("{size}", "120");
+  }
+
+  async _loadCatalog() {
+    this.loading = true;
+    try {
+      const data = await ajax("/profile-cosmetics/catalog.json");
+      this.items = data.items || [];
+      this.metrics = data.metrics || null;
+      this.allowCustomUrls = Boolean(data.allow_custom_urls);
+      this.isStaff = Boolean(data.is_staff);
+      this.selection = {
+        avatar_frame: data.selection?.avatar_frame || "",
+        name_plate: data.selection?.name_plate || "",
+        card_effect: data.selection?.card_effect || "",
+      };
+      this._syncCustomInput();
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  _syncCustomInput() {
+    const val = this.selection[this.activeSlot] || "";
+    this.customUrlInput = val.startsWith("custom:")
+      ? val.slice("custom:".length)
+      : "";
+  }
+
+  @action
+  setSlot(slot) {
+    this.activeSlot = slot;
+    this._syncCustomInput();
+  }
+
+  @action
+  selectItem(value) {
+    this.selection = { ...this.selection, [this.activeSlot]: value };
+    this._syncCustomInput();
+    this.savedNotice = false;
+  }
+
+  @action
+  updateCustomUrl(event) {
+    this.customUrlInput = event.target.value;
+  }
+
+  @action
+  applyCustomUrl() {
+    const cleaned = this.customUrlInput.trim();
+    const nextVal = cleaned ? `custom:${cleaned}` : "";
+    this.selection = { ...this.selection, [this.activeSlot]: nextVal };
+    this.savedNotice = false;
+  }
+
+  @action
+  async saveSelection() {
+    this.saving = true;
+    this.savedNotice = false;
+    try {
+      await ajax("/profile-cosmetics/selection.json", {
+        type: "PUT",
+        data: this.selection,
+      });
+      this.savedNotice = true;
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  @action
+  updateAdminField(field, event) {
+    this[field] = event.target.value;
+  }
+
+  @action
+  async addAdminItem(event) {
+    event.preventDefault();
+    if (this.addingAdminItem) {
+      return;
+    }
+    this.addingAdminItem = true;
+    try {
+      await ajax("/profile-cosmetics/admin/items.json", {
+        type: "POST",
+        data: {
+          slot: this.activeSlot,
+          name: this.adminName,
+          url: this.adminUrl,
+          unlock_type: this.adminUnlockType,
+          unlock_threshold: this.adminUnlockThreshold,
+        },
+      });
+      this.adminName = "";
+      this.adminUrl = "";
+      await this._loadCatalog();
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.addingAdminItem = false;
+    }
+  }
+
+  @action
+  async deleteAdminItem(itemId, event) {
+    event.stopPropagation();
+    if (!window.confirm("Supprimer ce cosmétique du catalogue ?")) {
+      return;
+    }
+    try {
+      await ajax(`/profile-cosmetics/admin/items/${itemId}.json`, {
+        type: "DELETE",
+      });
+      await this._loadCatalog();
+    } catch (e) {
+      popupAjaxError(e);
+    }
+  }
+
+  <template>
+    {{#if this.canRender}}
+      <section class="dpc-picker-box">
+        <div class="dpc-picker-header">
+          <div>
+            <h3>✨ Personnalisation de la carte profil</h3>
+            {{#if this.metrics}}
+              <p class="dpc-metrics-line">
+                Votre progression :
+                <strong>👑 {{this.metrics.records}} records</strong> •
+                <strong>🏆 {{this.metrics.victories}} victoires</strong> •
+                <strong>🎲 {{this.metrics.games_played}} parties</strong>
+              </p>
+            {{/if}}
+          </div>
+
+          <button
+            type="button"
+            class="btn btn-primary"
+            disabled={{this.saving}}
+            {{on "click" this.saveSelection}}
+          >
+            {{if this.saving "Enregistrement..." "Enregistrer mes effets"}}
+          </button>
+        </div>
+
+        {{#if this.savedNotice}}
+          <p class="dpc-saved-notice">
+            ✓ Effets enregistrés ! Rechargez la page pour les voir partout.
+          </p>
+        {{/if}}
+
+        <div class="dpc-layout">
+          {{! APERÇU EN DIRECT DE LA CARTE }}
+          <div class="dpc-preview-card">
+            {{#if this.previewUrls.cardEffect}}
+              <img
+                src={{this.previewUrls.cardEffect}}
+                alt=""
+                class="dpc-preview-effect"
+              />
+            {{/if}}
+
+            <div class="dpc-preview-banner"></div>
+            <div class="dpc-preview-body">
+              <div class="dpc-preview-avatar-wrap">
+                <img
+                  src={{this.userAvatarUrl}}
+                  alt={{this.currentUser.username}}
+                  class="dpc-preview-avatar"
+                />
+                {{#if this.previewUrls.avatarFrame}}
+                  <img
+                    src={{this.previewUrls.avatarFrame}}
+                    alt=""
+                    class="dpc-preview-frame"
+                  />
+                {{/if}}
+              </div>
+
+              <div class="dpc-preview-name-wrap">
+                {{#if this.previewUrls.namePlate}}
+                  <span class="dpc-preview-name dpc-has-plate">
+                    <img
+                      src={{this.previewUrls.namePlate}}
+                      alt=""
+                      class="dpc-preview-plate-bg"
+                    />
+                    <span class="dpc-preview-name-text">
+                      @{{this.currentUser.username}}
+                    </span>
+                  </span>
+                {{else}}
+                  <span class="dpc-preview-name">
+                    @{{this.currentUser.username}}
+                  </span>
+                {{/if}}
+              </div>
+            </div>
+          </div>
+
+          {{! GALERIE DE SÉLECTION }}
+          <div class="dpc-selector">
+            <div class="dpc-slot-tabs">
+              <button
+                type="button"
+                class="dpc-slot-tab {{if (eq this.activeSlot 'avatar_frame') 'is-active'}}"
+                {{on "click" (fn this.setSlot "avatar_frame")}}
+              >
+                🔥 Cadre avatar
+              </button>
+              <button
+                type="button"
+                class="dpc-slot-tab {{if (eq this.activeSlot 'name_plate') 'is-active'}}"
+                {{on "click" (fn this.setSlot "name_plate")}}
+              >
+                🏷️ Plaque pseudo
+              </button>
+              <button
+                type="button"
+                class="dpc-slot-tab {{if (eq this.activeSlot 'card_effect') 'is-active'}}"
+                {{on "click" (fn this.setSlot "card_effect")}}
+              >
+                ✨ Effet carte
+              </button>
+            </div>
+
+            {{#if this.loading}}
+              <p>Chargement du catalogue...</p>
+            {{else}}
+              <div class="dpc-items-grid">
+                <button
+                  type="button"
+                  class="dpc-item-card {{if (eq this.currentSlotValue '') 'is-selected'}}"
+                  {{on "click" (fn this.selectItem "")}}
+                >
+                  <span class="dpc-item-none">Aucun</span>
+                </button>
+
+                {{#each this.slotItems key="id" as |item|}}
+                  <div
+                    class="dpc-item-card {{if (eq this.currentSlotValue item.id) 'is-selected'}} {{if (not item.unlocked) 'is-locked'}}"
+                  >
+                    <button
+                      type="button"
+                      class="dpc-item-select-btn"
+                      disabled={{not item.unlocked}}
+                      {{on "click" (fn this.selectItem item.id)}}
+                    >
+                      <img src={{item.url}} alt={{item.name}} class="dpc-item-thumb" />
+                      <span class="dpc-item-name">{{item.name}}</span>
+                      <span class="dpc-item-badge">
+                        {{#if item.unlocked}}
+                          ✓ {{item.unlock_label}}
+                        {{else}}
+                          🔒 {{item.unlock_label}}
+                        {{/if}}
+                      </span>
+                    </button>
+
+                    {{#if this.isStaff}}
+                      <button
+                        type="button"
+                        class="dpc-item-delete"
+                        title="Supprimer du catalogue"
+                        {{on "click" (fn this.deleteAdminItem item.id)}}
+                      >
+                        ✕
+                      </button>
+                    {{/if}}
+                  </div>
+                {{/each}}
+              </div>
+
+              {{#if this.allowCustomUrls}}
+                <div class="dpc-custom-url-row">
+                  <input
+                    type="url"
+                    class="dpc-input"
+                    placeholder="Ou collez votre propre URL GIF/WebP (/uploads/... ou https://...)"
+                    value={{this.customUrlInput}}
+                    {{on "input" this.updateCustomUrl}}
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-default"
+                    {{on "click" this.applyCustomUrl}}
+                  >
+                    Tester
+                  </button>
+                </div>
+              {{/if}}
+
+              {{#if this.isStaff}}
+                <form class="dpc-admin-form" {{on "submit" this.addAdminItem}}>
+                  <strong>Admin : ajouter un cosmétique dans cet onglet</strong>
+                  <div class="dpc-admin-fields">
+                    <input
+                      type="text"
+                      class="dpc-input"
+                      placeholder="Nom (ex : Anneau de feu)"
+                      value={{this.adminName}}
+                      required
+                      {{on "input" (fn this.updateAdminField "adminName")}}
+                    />
+                    <input
+                      type="text"
+                      class="dpc-input"
+                      placeholder="URL du GIF/WebP (/uploads/...)"
+                      value={{this.adminUrl}}
+                      required
+                      {{on "input" (fn this.updateAdminField "adminUrl")}}
+                    />
+                    <select
+                      class="dpc-input"
+                      value={{this.adminUnlockType}}
+                      {{on "change" (fn this.updateAdminField "adminUnlockType")}}
+                    >
+                      <option value="free">Libre (tous)</option>
+                      <option value="games_played">Nb de parties</option>
+                      <option value="victories">Nb de victoires</option>
+                      <option value="records">Nb de records #1</option>
+                      <option value="staff">Staff uniquement</option>
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      class="dpc-input dpc-input--num"
+                      value={{this.adminUnlockThreshold}}
+                      title="Seuil à atteindre"
+                      {{on "input" (fn this.updateAdminField "adminUnlockThreshold")}}
+                    />
+                    <button
+                      type="submit"
+                      class="btn btn-default"
+                      disabled={{this.addingAdminItem}}
+                    >
+                      + Ajouter
+                    </button>
+                  </div>
+                </form>
+              {{/if}}
+            {{/if}}
+          </div>
+        </div>
+      </section>
+    {{/if}}
+  </template>
+}
