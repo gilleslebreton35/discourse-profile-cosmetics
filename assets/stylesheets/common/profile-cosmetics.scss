@@ -946,3 +946,36 @@
     grid-template-columns: 1fr;
   }
 }
+.dpc-custom-url-row {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.dpc-upload-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 !important;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &.is-disabled {
+    opacity: 0.6;
+    pointer-events: none;
+  }
+}
+
+.dpc-hidden-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dpc-upload-hint {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  color: var(--primary-medium);
+}
