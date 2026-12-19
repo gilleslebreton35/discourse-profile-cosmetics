@@ -4,6 +4,8 @@ class ProfileCosmeticsController < ::ApplicationController
   requires_plugin ProfileCosmeticCatalog::PLUGIN_NAME
   before_action :ensure_logged_in
 
+  ALLOWED_UPLOAD_EXTENSIONS = %w[gif webp png jpg jpeg].freeze
+
   def catalog
     metrics = ProfileCosmeticCatalog.user_metrics(current_user)
     items =
@@ -32,6 +34,53 @@ class ProfileCosmeticsController < ::ApplicationController
     )
   end
 
+  def upload
+    unless SiteSetting.profile_cosmetics_allow_custom_urls || current_user.staff?
+      return render_json_error("L'import de fichiers personnalisés est désactivé.", status: 403)
+    end
+
+    file = params[:file]
+    unless file.respond_to?(:tempfile) && file.respond_to?(:original_filename)
+      return render_json_error("Aucun fichier reçu.", status: 422)
+    end
+
+    ext = File.extname(file.original_filename.to_s).downcase.delete_prefix(".")
+    unless ALLOWED_UPLOAD_EXTENSIONS.include?(ext)
+      return render_json_error(
+        "Format non supporté (utilisez GIF, WebP, PNG ou JPG).",
+        status: 422
+      )
+    end
+
+    max_kb = SiteSetting.profile_cosmetics_max_upload_kb.to_i.clamp(64, 10_240)
+    if file.size.to_i > max_kb * 1024
+      return render_json_error(
+        "Fichier trop lourd (maximum #{max_kb} Ko).",
+        status: 422
+      )
+    end
+
+    upload =
+      ::UploadCreator.new(
+        file.tempfile,
+        file.original_filename,
+        type: "composer"
+      ).create_for(current_user.id)
+
+    if upload.errors.present? || !upload.persisted?
+      return render_json_error(
+        upload.errors.full_messages.presence&.join(", ") || "Échec de l'import du fichier.",
+        status: 422
+      )
+    end
+
+    if defined?(::UploadReference)
+      ::UploadReference.ensure_exist!(upload_ids: [upload.id], target: current_user)
+    end
+
+    render_json_dump(url: upload.url, id: upload.id)
+  end
+
   def update_selection
     metrics = ProfileCosmeticCatalog.user_metrics(current_user)
     items_by_id = ProfileCosmeticCatalog.all_items.index_by { |i| i["id"].to_s }
@@ -46,7 +95,7 @@ class ProfileCosmeticsController < ::ApplicationController
         current_user.custom_fields.delete(field_key)
       elsif raw.start_with?("custom:")
         unless SiteSetting.profile_cosmetics_allow_custom_urls
-          return render_json_error("Les URLs personnalisées sont désactivées.", status: 403)
+          return render_json_error("Les fichiers et URLs personnalisés sont désactivés.", status: 403)
         end
 
         url = raw.delete_prefix("custom:").strip
