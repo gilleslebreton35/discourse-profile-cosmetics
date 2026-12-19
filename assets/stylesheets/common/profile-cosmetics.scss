@@ -8,6 +8,7 @@
 
 html body #user-card.user-card.dpc-discord-layout {
   --dpc-card-bg: #0d1614;
+  --avatar-margin: 0px;
   --dpc-surface: rgba(0, 0, 0, 0.24);
   --dpc-border: rgba(255, 255, 255, 0.1);
   --primary: #f2f4f8;
@@ -57,8 +58,8 @@ html body #user-card.user-card.dpc-discord-layout {
     pointer-events: none;
   }
 
-  /* 80px de padding-top -> l'avatar (88px) démarre vers la mi-hauteur de la bannière (136px)
-     et chevauche sa bordure basse (80px -> 168px) */
+  /* 86px de padding-top -> l'avatar (88px) descend de 86px à 174px,
+     à cheval sur la bordure basse de la bannière (136px) */
   > .card-content,
   .card-content {
     position: relative !important;
@@ -67,7 +68,7 @@ html body #user-card.user-card.dpc-discord-layout {
     transform: none !important;
     z-index: 1;
     margin: 0 !important;
-    padding: 80px 16px 16px !important;
+    padding: 86px 16px 16px !important;
     background: transparent !important;
     color: #f2f4f8 !important;
     display: flex !important;
@@ -90,6 +91,17 @@ html body #user-card.user-card.dpc-discord-layout {
     align-items: flex-start !important;
     gap: 10px !important;
     margin: 0 !important;
+    padding: 0 !important;
+    position: relative !important;
+    top: 0 !important;
+    transform: none !important;
+  }
+
+  /* Neutralise la marge négative native de Discourse (--avatar-margin) */
+  .first-row .user-card-avatar-wrapper,
+  .user-card-avatar-wrapper {
+    margin: 0 !important;
+    margin-top: 0 !important;
     padding: 0 !important;
     position: relative !important;
     top: 0 !important;
