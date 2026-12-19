@@ -26,6 +26,8 @@ export default class ProfileCosmeticsPicker extends Component {
   @tracked loading = true;
   @tracked saving = false;
   @tracked savedNotice = false;
+  @tracked uploadingCustom = false;
+  @tracked uploadingAdmin = false;
   @tracked activeSlot = "card_banner";
 
   @tracked items = [];
@@ -86,6 +88,10 @@ export default class ProfileCosmeticsPicker extends Component {
     return Boolean(
       this.siteSettings?.profile_cosmetics_enabled && this.isOwnPreferences
     );
+  }
+
+  get maxUploadKb() {
+    return this.siteSettings?.profile_cosmetics_max_upload_kb || 2048;
   }
 
   get slotItems() {
@@ -158,6 +164,28 @@ export default class ProfileCosmeticsPicker extends Component {
     }
   }
 
+  async _uploadFile(file) {
+    const maxBytes = this.maxUploadKb * 1024;
+    if (file.size > maxBytes) {
+      window.alert(
+        `Fichier trop lourd (${Math.round(file.size / 1024)} Ko). Maximum autorisé : ${this.maxUploadKb} Ko.`
+      );
+      return null;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const res = await ajax("/profile-cosmetics/upload.json", {
+      type: "POST",
+      data: formData,
+      processData: false,
+      contentType: false,
+    });
+
+    return res?.url || null;
+  }
+
   _syncCustomInput() {
     const val = this.selection[this.activeSlot] || "";
     this.customUrlInput = val.startsWith("custom:")
@@ -189,6 +217,60 @@ export default class ProfileCosmeticsPicker extends Component {
     const nextVal = cleaned ? `custom:${cleaned}` : "";
     this.selection = { ...this.selection, [this.activeSlot]: nextVal };
     this.savedNotice = false;
+  }
+
+  @action
+  async uploadCustomFile(event) {
+    const file = event.target.files?.[0];
+    if (!file || this.uploadingCustom) {
+      return;
+    }
+
+    this.uploadingCustom = true;
+    try {
+      const url = await this._uploadFile(file);
+      if (url) {
+        this.customUrlInput = url;
+        this.selection = {
+          ...this.selection,
+          [this.activeSlot]: `custom:${url}`,
+        };
+        this.savedNotice = false;
+      }
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.uploadingCustom = false;
+      event.target.value = "";
+    }
+  }
+
+  @action
+  async uploadAdminFile(event) {
+    const file = event.target.files?.[0];
+    if (!file || this.uploadingAdmin) {
+      return;
+    }
+
+    this.uploadingAdmin = true;
+    try {
+      const url = await this._uploadFile(file);
+      if (url) {
+        this.adminUrl = url;
+        if (!this.adminName.trim()) {
+          this.adminName = file.name
+            .replace(/\.[^.]+$/, "")
+            .replace(/[_-]+/g, " ")
+            .trim()
+            .slice(0, 60);
+        }
+      }
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.uploadingAdmin = false;
+      event.target.value = "";
+    }
   }
 
   @action
@@ -242,7 +324,7 @@ export default class ProfileCosmeticsPicker extends Component {
     const name = this.adminName.trim();
     const url = this.adminUrl.trim();
     if (!name || !url) {
-      window.alert("Indiquez un nom et une URL GIF/WebP.");
+      window.alert("Indiquez un nom et importez un fichier (ou collez une URL).");
       return;
     }
     this.addingAdminItem = true;
@@ -512,10 +594,23 @@ export default class ProfileCosmeticsPicker extends Component {
 
               {{#if this.allowCustomUrls}}
                 <div class="dpc-custom-url-row">
+                  <label class="btn btn-default dpc-upload-btn {{if this.uploadingCustom 'is-disabled'}}">
+                    <span>
+                      {{if this.uploadingCustom "⏳ Envoi..." "📁 Importer un fichier"}}
+                    </span>
+                    <input
+                      type="file"
+                      class="dpc-hidden-file-input"
+                      accept=".gif,.webp,.png,.jpg,.jpeg,image/gif,image/webp,image/png,image/jpeg"
+                      disabled={{this.uploadingCustom}}
+                      {{on "change" this.uploadCustomFile}}
+                    />
+                  </label>
+
                   <input
                     type="text"
                     class="dpc-input"
-                    placeholder="Collez votre URL GIF/WebP (/uploads/... ou https://...)"
+                    placeholder="Ou collez une URL (/uploads/... ou https://...)"
                     value={{this.customUrlInput}}
                     {{on "input" this.updateCustomUrl}}
                   />
@@ -527,6 +622,9 @@ export default class ProfileCosmeticsPicker extends Component {
                     Tester
                   </button>
                 </div>
+                <p class="dpc-upload-hint">
+                  GIF, WebP animé, PNG ou JPG (max {{this.maxUploadKb}} Ko). Pensez à cliquer sur « Enregistrer mes effets ».
+                </p>
               {{/if}}
 
               {{#if this.isStaff}}
@@ -536,17 +634,32 @@ export default class ProfileCosmeticsPicker extends Component {
                     <input
                       type="text"
                       class="dpc-input"
-                      placeholder="Nom (ex : Forêt animée)"
+                      placeholder="Nom (ex : Anneau de feu)"
                       value={{this.adminName}}
                       {{on "input" (fn this.updateAdminField "adminName")}}
                     />
+
+                    <label class="btn btn-default dpc-upload-btn {{if this.uploadingAdmin 'is-disabled'}}">
+                      <span>
+                        {{if this.uploadingAdmin "⏳ Envoi..." "📁 Importer"}}
+                      </span>
+                      <input
+                        type="file"
+                        class="dpc-hidden-file-input"
+                        accept=".gif,.webp,.png,.jpg,.jpeg,image/gif,image/webp,image/png,image/jpeg"
+                        disabled={{this.uploadingAdmin}}
+                        {{on "change" this.uploadAdminFile}}
+                      />
+                    </label>
+
                     <input
                       type="text"
                       class="dpc-input"
-                      placeholder="URL du GIF/WebP (/uploads/...)"
+                      placeholder="URL (/uploads/...)"
                       value={{this.adminUrl}}
                       {{on "input" (fn this.updateAdminField "adminUrl")}}
                     />
+
                     <select
                       class="dpc-input"
                       value={{this.adminUnlockType}}
@@ -568,6 +681,7 @@ export default class ProfileCosmeticsPicker extends Component {
                         Staff uniquement
                       </option>
                     </select>
+
                     <input
                       type="number"
                       min="0"
@@ -576,6 +690,7 @@ export default class ProfileCosmeticsPicker extends Component {
                       title="Seuil à atteindre"
                       {{on "input" (fn this.updateAdminField "adminUnlockThreshold")}}
                     />
+
                     <button
                       type="button"
                       class="btn btn-default"
