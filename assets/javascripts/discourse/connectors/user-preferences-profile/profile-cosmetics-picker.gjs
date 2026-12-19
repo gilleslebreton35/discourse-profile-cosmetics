@@ -4,11 +4,13 @@ import { action } from "@ember/object";
 import { service } from "@ember/service";
 import { fn } from "@ember/helper";
 import { on } from "@ember/modifier";
+import { htmlSafe } from "@ember/template";
 import { ajax } from "discourse/lib/ajax";
 import { popupAjaxError } from "discourse/lib/ajax-error";
+import DModal from "discourse/components/d-modal";
 
 const eq = (a, b) => a === b;
-const not = (v) => !v;
+const gt = (a, b) => Number(a) > Number(b);
 
 const COLOR_PRESETS = [
   { label: "Émeraude", hex: "#0a1d17" },
@@ -18,6 +20,45 @@ const COLOR_PRESETS = [
   { label: "Ardoise", hex: "#111214" },
 ];
 
+const SLOTS_META = [
+  {
+    key: "card_banner",
+    icon: "🖼️",
+    label: "Bannière",
+    modalTitle: "🖼️ Bibliothèque — Bannières",
+    emptyHint: "Image ou GIF paysage en haut de la carte",
+  },
+  {
+    key: "avatar_frame",
+    icon: "🔥",
+    label: "Cadre avatar",
+    modalTitle: "🔥 Bibliothèque — Cadres d'avatar",
+    emptyHint: "Anneau ou décoration transparente autour de l'avatar",
+  },
+  {
+    key: "name_plate",
+    icon: "🏷️",
+    label: "Plaque pseudo",
+    modalTitle: "🏷️ Bibliothèque — Plaques de pseudo",
+    emptyHint: "Fond animé derrière votre pseudo",
+  },
+  {
+    key: "card_effect",
+    icon: "✨",
+    label: "Effet carte",
+    modalTitle: "✨ Bibliothèque — Effets de carte",
+    emptyHint: "Particules ou animation subtile sur toute la carte",
+  },
+];
+
+function normalizeText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
 export default class ProfileCosmeticsPicker extends Component {
   @service currentUser;
   @service siteSettings;
@@ -26,12 +67,16 @@ export default class ProfileCosmeticsPicker extends Component {
   @tracked loading = true;
   @tracked saving = false;
   @tracked savedNotice = false;
+  @tracked hasUnsavedChanges = false;
   @tracked uploadingCustom = false;
   @tracked uploadingAdmin = false;
-  @tracked activeSlot = "card_banner";
+
+  // Modal de bibliothèque ouvert ("card_banner" | "avatar_frame" | "name_plate" | "card_effect" | null)
+  @tracked modalSlot = null;
+  @tracked selectedCategory = "all";
+  @tracked modalSearch = "";
 
   @tracked items = [];
-  @tracked metrics = null;
   @tracked allowCustomUrls = true;
   @tracked isStaff = false;
 
@@ -45,14 +90,11 @@ export default class ProfileCosmeticsPicker extends Component {
   };
   @tracked customUrlInput = "";
 
-  // Ajout admin au catalogue
+  // Ajout admin dans le modal
   @tracked adminName = "";
+  @tracked adminCategory = "";
   @tracked adminUrl = "";
-  @tracked adminUnlockType = "free";
-  @tracked adminUnlockThreshold = 1;
   @tracked addingAdminItem = false;
-
-  colorPresets = COLOR_PRESETS;
 
   constructor() {
     super(...arguments);
@@ -94,12 +136,11 @@ export default class ProfileCosmeticsPicker extends Component {
     return this.siteSettings?.profile_cosmetics_max_upload_kb || 2048;
   }
 
-  get slotItems() {
-    return this.items.filter((item) => item.slot === this.activeSlot);
-  }
-
-  get currentSlotValue() {
-    return this.selection[this.activeSlot] || "";
+  get colorPresets() {
+    return COLOR_PRESETS.map((preset) => ({
+      ...preset,
+      style: htmlSafe(`background-color: ${preset.hex};`),
+    }));
   }
 
   get previewCardColor() {
@@ -108,11 +149,16 @@ export default class ProfileCosmeticsPicker extends Component {
   }
 
   get previewStyle() {
-    return `--dpc-preview-bg: ${this.previewCardColor}; background-color: ${this.previewCardColor};`;
+    return htmlSafe(
+      `--dpc-preview-bg: ${this.previewCardColor}; background-color: ${this.previewCardColor};`
+    );
+  }
+
+  get itemsById() {
+    return Object.fromEntries(this.items.map((i) => [i.id, i]));
   }
 
   get previewUrls() {
-    const byId = Object.fromEntries(this.items.map((i) => [i.id, i.url]));
     const resolve = (val) => {
       if (!val) {
         return null;
@@ -120,7 +166,7 @@ export default class ProfileCosmeticsPicker extends Component {
       if (val.startsWith("custom:")) {
         return val.slice("custom:".length);
       }
-      return byId[val] || null;
+      return this.itemsById[val]?.url || null;
     };
 
     return {
@@ -129,6 +175,102 @@ export default class ProfileCosmeticsPicker extends Component {
       namePlate: resolve(this.selection.name_plate),
       cardEffect: resolve(this.selection.card_effect),
     };
+  }
+
+  get slotRows() {
+    return SLOTS_META.map((meta) => {
+      const val = this.selection[meta.key] || "";
+      const slotCount = this.items.filter((i) => i.slot === meta.key).length;
+      let activeName = "Aucun";
+      let activeThumb = null;
+
+      if (val.startsWith("custom:")) {
+        activeName = "Fichier / URL personnalisé";
+        activeThumb = val.slice("custom:".length);
+      } else if (val && this.itemsById[val]) {
+        activeName = this.itemsById[val].name;
+        activeThumb = this.itemsById[val].url;
+      }
+
+      return {
+        ...meta,
+        slotCount,
+        hasValue: Boolean(val),
+        activeName,
+        activeThumb,
+      };
+    });
+  }
+
+  get activeSlotMeta() {
+    return SLOTS_META.find((s) => s.key === this.modalSlot) || null;
+  }
+
+  get modalTitle() {
+    return this.activeSlotMeta?.modalTitle || "Bibliothèque";
+  }
+
+  get modalSlotItems() {
+    if (!this.modalSlot) {
+      return [];
+    }
+    return this.items.filter((item) => item.slot === this.modalSlot);
+  }
+
+  get modalCurrentValue() {
+    return this.modalSlot ? this.selection[this.modalSlot] || "" : "";
+  }
+
+  get modalCategories() {
+    const set = new Set();
+    let hasUncategorized = false;
+
+    this.modalSlotItems.forEach((item) => {
+      const cat = (item.category || "").trim();
+      if (cat) {
+        set.add(cat);
+      } else {
+        hasUncategorized = true;
+      }
+    });
+
+    const sorted = Array.from(set).sort((a, b) =>
+      a.localeCompare(b, "fr", { sensitivity: "base" })
+    );
+
+    return { list: sorted, hasUncategorized };
+  }
+
+  get hasModalCategories() {
+    return this.modalCategories.list.length > 0;
+  }
+
+  get filteredModalItems() {
+    const q = normalizeText(this.modalSearch);
+
+    return this.modalSlotItems.filter((item) => {
+      const cat = (item.category || "").trim();
+
+      if (this.selectedCategory === "__none__") {
+        if (cat) {
+          return false;
+        }
+      } else if (
+        this.selectedCategory !== "all" &&
+        cat !== this.selectedCategory
+      ) {
+        return false;
+      }
+
+      if (q) {
+        return (
+          normalizeText(item.name).includes(q) ||
+          normalizeText(cat).includes(q)
+        );
+      }
+
+      return true;
+    });
   }
 
   get userAvatarUrl() {
@@ -145,7 +287,6 @@ export default class ProfileCosmeticsPicker extends Component {
     try {
       const data = await ajax("/profile-cosmetics/catalog.json");
       this.items = data.items || [];
-      this.metrics = data.metrics || null;
       this.allowCustomUrls = Boolean(data.allow_custom_urls);
       this.isStaff = Boolean(data.is_staff);
       this.selection = {
@@ -156,7 +297,7 @@ export default class ProfileCosmeticsPicker extends Component {
         card_color: data.selection?.card_color || "#0a1d17",
         status_text: data.selection?.status_text || "",
       };
-      this._syncCustomInput();
+      this.hasUnsavedChanges = false;
     } catch (e) {
       popupAjaxError(e);
     } finally {
@@ -186,24 +327,49 @@ export default class ProfileCosmeticsPicker extends Component {
     return res?.url || null;
   }
 
-  _syncCustomInput() {
-    const val = this.selection[this.activeSlot] || "";
-    this.customUrlInput = val.startsWith("custom:")
-      ? val.slice("custom:".length)
+  @action
+  openLibraryModal(slotKey) {
+    this.modalSlot = slotKey;
+    this.selectedCategory = "all";
+    this.modalSearch = "";
+    const current = this.selection[slotKey] || "";
+    this.customUrlInput = current.startsWith("custom:")
+      ? current.slice("custom:".length)
       : "";
   }
 
   @action
-  setSlot(slot) {
-    this.activeSlot = slot;
-    this._syncCustomInput();
+  closeLibraryModal() {
+    this.modalSlot = null;
   }
 
   @action
-  selectItem(value) {
-    this.selection = { ...this.selection, [this.activeSlot]: value };
-    this._syncCustomInput();
+  setCategoryFilter(cat) {
+    this.selectedCategory = cat;
+  }
+
+  @action
+  updateModalSearch(event) {
+    this.modalSearch = event.target.value;
+  }
+
+  @action
+  clearSlot(slotKey, event) {
+    event?.stopPropagation?.();
+    this.selection = { ...this.selection, [slotKey]: "" };
     this.savedNotice = false;
+    this.hasUnsavedChanges = true;
+  }
+
+  @action
+  selectFromModal(value) {
+    if (!this.modalSlot) {
+      return;
+    }
+    this.selection = { ...this.selection, [this.modalSlot]: value };
+    this.savedNotice = false;
+    this.hasUnsavedChanges = true;
+    this.modalSlot = null;
   }
 
   @action
@@ -213,16 +379,21 @@ export default class ProfileCosmeticsPicker extends Component {
 
   @action
   applyCustomUrl() {
+    if (!this.modalSlot) {
+      return;
+    }
     const cleaned = this.customUrlInput.trim();
     const nextVal = cleaned ? `custom:${cleaned}` : "";
-    this.selection = { ...this.selection, [this.activeSlot]: nextVal };
+    this.selection = { ...this.selection, [this.modalSlot]: nextVal };
     this.savedNotice = false;
+    this.hasUnsavedChanges = true;
+    this.modalSlot = null;
   }
 
   @action
   async uploadCustomFile(event) {
     const file = event.target.files?.[0];
-    if (!file || this.uploadingCustom) {
+    if (!file || this.uploadingCustom || !this.modalSlot) {
       return;
     }
 
@@ -233,9 +404,11 @@ export default class ProfileCosmeticsPicker extends Component {
         this.customUrlInput = url;
         this.selection = {
           ...this.selection,
-          [this.activeSlot]: `custom:${url}`,
+          [this.modalSlot]: `custom:${url}`,
         };
         this.savedNotice = false;
+        this.hasUnsavedChanges = true;
+        this.modalSlot = null;
       }
     } catch (e) {
       popupAjaxError(e);
@@ -280,12 +453,14 @@ export default class ProfileCosmeticsPicker extends Component {
       status_text: event.target.value.slice(0, 40),
     };
     this.savedNotice = false;
+    this.hasUnsavedChanges = true;
   }
 
   @action
   setCardColor(hex) {
     this.selection = { ...this.selection, card_color: hex };
     this.savedNotice = false;
+    this.hasUnsavedChanges = true;
   }
 
   @action
@@ -303,6 +478,7 @@ export default class ProfileCosmeticsPicker extends Component {
         data: this.selection,
       });
       this.savedNotice = true;
+      this.hasUnsavedChanges = false;
     } catch (e) {
       popupAjaxError(e);
     } finally {
@@ -318,13 +494,15 @@ export default class ProfileCosmeticsPicker extends Component {
   @action
   async addAdminItem(event) {
     event?.preventDefault?.();
-    if (this.addingAdminItem) {
+    if (this.addingAdminItem || !this.modalSlot) {
       return;
     }
     const name = this.adminName.trim();
     const url = this.adminUrl.trim();
     if (!name || !url) {
-      window.alert("Indiquez un nom et importez un fichier (ou collez une URL).");
+      window.alert(
+        "Indiquez un nom et importez un fichier (ou collez une URL)."
+      );
       return;
     }
     this.addingAdminItem = true;
@@ -332,11 +510,10 @@ export default class ProfileCosmeticsPicker extends Component {
       await ajax("/profile-cosmetics/admin/items.json", {
         type: "POST",
         data: {
-          slot: this.activeSlot,
+          slot: this.modalSlot,
           name,
+          category: this.adminCategory.trim(),
           url,
-          unlock_type: this.adminUnlockType,
-          unlock_threshold: parseInt(this.adminUnlockThreshold, 10) || 0,
         },
       });
       this.adminName = "";
@@ -352,7 +529,7 @@ export default class ProfileCosmeticsPicker extends Component {
   @action
   async deleteAdminItem(itemId, event) {
     event.stopPropagation();
-    if (!window.confirm("Supprimer ce cosmétique du catalogue ?")) {
+    if (!window.confirm("Supprimer ce cosmétique de la bibliothèque ?")) {
       return;
     }
     try {
@@ -371,218 +548,289 @@ export default class ProfileCosmeticsPicker extends Component {
         <div class="dpc-picker-header">
           <div>
             <h3>✨ Personnalisation de la carte profil</h3>
-            {{#if this.metrics}}
-              <p class="dpc-metrics-line">
-                Votre progression :
-                <strong>👑 {{this.metrics.records}} records</strong> •
-                <strong>🏆 {{this.metrics.victories}} victoires</strong> •
-                <strong>🎲 {{this.metrics.games_played}} parties</strong>
-              </p>
-            {{/if}}
+            <p class="dpc-subtitle">
+              Choisissez vos décorations dans chaque bibliothèque, puis enregistrez.
+            </p>
           </div>
 
           <button
             type="button"
-            class="btn btn-primary"
+            class="btn btn-primary dpc-save-btn"
             disabled={{this.saving}}
             {{on "click" this.saveSelection}}
           >
-            {{if this.saving "Enregistrement..." "Enregistrer mes effets"}}
+            {{#if this.saving}}
+              Enregistrement...
+            {{else if this.hasUnsavedChanges}}
+              💾 Enregistrer mes effets *
+            {{else}}
+              💾 Enregistrer mes effets
+            {{/if}}
           </button>
         </div>
 
         {{#if this.savedNotice}}
           <p class="dpc-saved-notice">
-            ✓ Effets enregistrés ! Rechargez la page (Ctrl + F5) pour voir votre nouvelle carte.
+            ✓ Effets enregistrés ! Rechargez le forum (Ctrl + F5) pour les voir sur votre carte.
           </p>
         {{/if}}
 
         <div class="dpc-layout">
-          {{! APERÇU EN DIRECT FIDÈLE AU RENDU FINAL }}
-          <div class="dpc-preview-card" style={{this.previewStyle}}>
-            {{#if this.previewUrls.cardEffect}}
-              <img
-                src={{this.previewUrls.cardEffect}}
-                alt=""
-                class="dpc-preview-effect"
-              />
-            {{/if}}
-
-            <div class="dpc-preview-banner">
-              {{#if this.previewUrls.cardBanner}}
+          {{! APERÇU EN DIRECT }}
+          <div class="dpc-preview-col">
+            <div class="dpc-preview-card" style={{this.previewStyle}}>
+              {{#if this.previewUrls.cardEffect}}
                 <img
-                  src={{this.previewUrls.cardBanner}}
+                  src={{this.previewUrls.cardEffect}}
                   alt=""
-                  class="dpc-preview-banner-img"
+                  class="dpc-preview-effect"
                 />
               {{/if}}
-            </div>
 
-            <div class="dpc-preview-body">
-              <div class="dpc-preview-top-row">
-                <div class="dpc-preview-avatar-wrap">
+              <div class="dpc-preview-banner">
+                {{#if this.previewUrls.cardBanner}}
                   <img
-                    src={{this.userAvatarUrl}}
-                    alt={{this.currentUser.username}}
-                    class="dpc-preview-avatar"
+                    src={{this.previewUrls.cardBanner}}
+                    alt=""
+                    class="dpc-preview-banner-img"
                   />
-                  {{#if this.previewUrls.avatarFrame}}
-                    <img
-                      src={{this.previewUrls.avatarFrame}}
-                      alt=""
-                      class="dpc-preview-frame"
-                    />
-                  {{/if}}
-                  <span class="dpc-preview-online-dot"></span>
-                </div>
-
-                {{#if this.selection.status_text}}
-                  <div class="dpc-preview-bubble">
-                    <span>{{this.selection.status_text}}</span>
-                  </div>
                 {{/if}}
               </div>
 
-              <div class="dpc-preview-name-wrap">
-                {{#if this.previewUrls.namePlate}}
-                  <span class="dpc-preview-name dpc-has-plate">
+              <div class="dpc-preview-body">
+                <div class="dpc-preview-top-row">
+                  <div class="dpc-preview-avatar-wrap">
                     <img
-                      src={{this.previewUrls.namePlate}}
-                      alt=""
-                      class="dpc-preview-plate-bg"
+                      src={{this.userAvatarUrl}}
+                      alt={{this.currentUser.username}}
+                      class="dpc-preview-avatar"
                     />
-                    <span class="dpc-preview-name-text">
+                    {{#if this.previewUrls.avatarFrame}}
+                      <img
+                        src={{this.previewUrls.avatarFrame}}
+                        alt=""
+                        class="dpc-preview-frame"
+                      />
+                    {{/if}}
+                    <span class="dpc-preview-online-dot"></span>
+                  </div>
+
+                  {{#if this.selection.status_text}}
+                    <div class="dpc-preview-bubble">
+                      <span>{{this.selection.status_text}}</span>
+                    </div>
+                  {{/if}}
+                </div>
+
+                <div class="dpc-preview-name-wrap">
+                  {{#if this.previewUrls.namePlate}}
+                    <span class="dpc-preview-name dpc-has-plate">
+                      <img
+                        src={{this.previewUrls.namePlate}}
+                        alt=""
+                        class="dpc-preview-plate-bg"
+                      />
+                      <span class="dpc-preview-name-text">
+                        {{this.displayName}}
+                      </span>
+                    </span>
+                  {{else}}
+                    <span class="dpc-preview-name">
                       {{this.displayName}}
                     </span>
-                  </span>
-                {{else}}
-                  <span class="dpc-preview-name">
-                    {{this.displayName}}
-                  </span>
-                {{/if}}
-              </div>
-
-              <div class="dpc-preview-handle-row">
-                <span class="dpc-preview-handle">{{this.currentUser.username}}</span>
-                <span class="dpc-preview-tag">🎲 Membre</span>
-              </div>
-
-              {{#if this.metrics}}
-                <div class="dpc-preview-stats">
-                  <strong>{{this.metrics.records}}</strong> records ·
-                  <strong>{{this.metrics.victories}}</strong> victoires ·
-                  <strong>{{this.metrics.games_played}}</strong> parties
+                  {{/if}}
                 </div>
-              {{/if}}
+
+                <div class="dpc-preview-handle-row">
+                  <span class="dpc-preview-handle">@{{this.currentUser.username}}</span>
+                  <span class="dpc-preview-tag">🎲 Membre</span>
+                </div>
+              </div>
             </div>
           </div>
 
-          {{! RÉGLAGES ET GALERIE }}
-          <div class="dpc-selector">
-            <div class="dpc-extra-controls">
-              <label class="dpc-field">
-                <span>💬 Bulle de statut (optionnel, 40 car. max)</span>
-                <input
-                  type="text"
-                  maxlength="40"
-                  class="dpc-input"
-                  placeholder="Ex : Dispo pour une partie ce soir !"
-                  value={{this.selection.status_text}}
-                  {{on "input" this.updateStatusText}}
-                />
-              </label>
+          {{! CONTRÔLES COMPACTS + ACCÈS AUX BIBLIOTHÈQUES }}
+          <div class="dpc-controls-col">
+            <div class="dpc-field">
+              <label for="dpc-status-input">💬 Bulle de statut (40 car. max)</label>
+              <input
+                id="dpc-status-input"
+                type="text"
+                maxlength="40"
+                class="dpc-input"
+                placeholder="Ex : Dispo pour une partie ce soir !"
+                value={{this.selection.status_text}}
+                {{on "input" this.updateStatusText}}
+              />
+            </div>
 
-              <div class="dpc-field">
-                <span>🎨 Couleur de la carte</span>
-                <div class="dpc-color-row">
-                  <input
-                    type="color"
-                    class="dpc-color-picker"
-                    value={{this.previewCardColor}}
-                    {{on "input" this.onColorInput}}
-                  />
-                  {{#each this.colorPresets key="hex" as |preset|}}
-                    <button
-                      type="button"
-                      class="dpc-color-swatch {{if (eq this.previewCardColor preset.hex) 'is-active'}}"
-                      style="background-color: {{preset.hex}};"
-                      title={{preset.label}}
-                      {{on "click" (fn this.setCardColor preset.hex)}}
-                    ></button>
-                  {{/each}}
-                </div>
+            <div class="dpc-field">
+              <span>🎨 Couleur de la carte</span>
+              <div class="dpc-color-row">
+                <input
+                  type="color"
+                  class="dpc-color-picker"
+                  value={{this.previewCardColor}}
+                  {{on "input" this.onColorInput}}
+                />
+                {{#each this.colorPresets key="hex" as |preset|}}
+                  <button
+                    type="button"
+                    class="dpc-color-swatch {{if (eq this.previewCardColor preset.hex) 'is-active'}}"
+                    style={{preset.style}}
+                    title={{preset.label}}
+                    {{on "click" (fn this.setCardColor preset.hex)}}
+                  ></button>
+                {{/each}}
               </div>
             </div>
 
-            <div class="dpc-slot-tabs">
-              <button
-                type="button"
-                class="dpc-slot-tab {{if (eq this.activeSlot 'card_banner') 'is-active'}}"
-                {{on "click" (fn this.setSlot "card_banner")}}
-              >
-                🖼️ Bannière
-              </button>
-              <button
-                type="button"
-                class="dpc-slot-tab {{if (eq this.activeSlot 'avatar_frame') 'is-active'}}"
-                {{on "click" (fn this.setSlot "avatar_frame")}}
-              >
-                🔥 Cadre avatar
-              </button>
-              <button
-                type="button"
-                class="dpc-slot-tab {{if (eq this.activeSlot 'name_plate') 'is-active'}}"
-                {{on "click" (fn this.setSlot "name_plate")}}
-              >
-                🏷️ Plaque pseudo
-              </button>
-              <button
-                type="button"
-                class="dpc-slot-tab {{if (eq this.activeSlot 'card_effect') 'is-active'}}"
-                {{on "click" (fn this.setSlot "card_effect")}}
-              >
-                ✨ Effet carte
-              </button>
-            </div>
+            <div class="dpc-slots-list">
+              {{#each this.slotRows key="key" as |row|}}
+                <div class="dpc-slot-row">
+                  <button
+                    type="button"
+                    class="dpc-slot-row-btn"
+                    {{on "click" (fn this.openLibraryModal row.key)}}
+                  >
+                    <span class="dpc-slot-thumb-box">
+                      {{#if row.activeThumb}}
+                        <img src={{row.activeThumb}} alt="" class="dpc-slot-thumb-img" />
+                      {{else}}
+                        <span class="dpc-slot-thumb-icon">{{row.icon}}</span>
+                      {{/if}}
+                    </span>
 
+                    <span class="dpc-slot-row-info">
+                      <span class="dpc-slot-row-title">{{row.label}}</span>
+                      <span class="dpc-slot-row-value">{{row.activeName}}</span>
+                    </span>
+
+                    <span class="dpc-slot-row-cta">
+                      Choisir
+                      {{#if (gt row.slotCount 0)}}
+                        ({{row.slotCount}})
+                      {{/if}}
+                    </span>
+                  </button>
+
+                  {{#if row.hasValue}}
+                    <button
+                      type="button"
+                      class="dpc-slot-clear-btn"
+                      title="Retirer"
+                      {{on "click" (fn this.clearSlot row.key)}}
+                    >
+                      ✕
+                    </button>
+                  {{/if}}
+                </div>
+              {{/each}}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {{! MODAL BIBLIOTHÈQUE DE GOODIES PAR CATÉGORIE }}
+      {{#if this.modalSlot}}
+        <DModal
+          @title={{this.modalTitle}}
+          @closeModal={{this.closeLibraryModal}}
+          class="dpc-library-modal"
+        >
+          <:body>
+            {{#if this.activeSlotMeta.emptyHint}}
+              <p class="dpc-modal-hint">{{this.activeSlotMeta.emptyHint}}</p>
+            {{/if}}
+
+            {{! FILTRES PAR THÈME + RECHERCHE }}
+            {{#if (gt this.modalSlotItems.length 0)}}
+              <div class="dpc-modal-toolbar">
+                {{#if this.hasModalCategories}}
+                  <div class="dpc-cat-pills">
+                    <button
+                      type="button"
+                      class="dpc-cat-pill {{if (eq this.selectedCategory 'all') 'is-active'}}"
+                      {{on "click" (fn this.setCategoryFilter "all")}}
+                    >
+                      Tous ({{this.modalSlotItems.length}})
+                    </button>
+
+                    {{#each this.modalCategories.list as |cat|}}
+                      <button
+                        type="button"
+                        class="dpc-cat-pill {{if (eq this.selectedCategory cat) 'is-active'}}"
+                        {{on "click" (fn this.setCategoryFilter cat)}}
+                      >
+                        {{cat}}
+                      </button>
+                    {{/each}}
+
+                    {{#if this.modalCategories.hasUncategorized}}
+                      <button
+                        type="button"
+                        class="dpc-cat-pill {{if (eq this.selectedCategory '__none__') 'is-active'}}"
+                        {{on "click" (fn this.setCategoryFilter "__none__")}}
+                      >
+                        Autres
+                      </button>
+                    {{/if}}
+                  </div>
+                {{/if}}
+
+                {{#if (gt this.modalSlotItems.length 6)}}
+                  <input
+                    type="search"
+                    class="dpc-input dpc-modal-search"
+                    placeholder="Rechercher dans cette bibliothèque..."
+                    value={{this.modalSearch}}
+                    {{on "input" this.updateModalSearch}}
+                  />
+                {{/if}}
+              </div>
+            {{/if}}
+
+            {{! GRILLE DES GOODIES }}
             {{#if this.loading}}
-              <p>Chargement du catalogue...</p>
+              <p>Chargement de la bibliothèque...</p>
             {{else}}
-              <div class="dpc-items-grid">
+              <div class="dpc-modal-grid dpc-modal-grid--{{this.modalSlot}}">
                 <button
                   type="button"
-                  class="dpc-item-card {{if (eq this.currentSlotValue '') 'is-selected'}}"
-                  {{on "click" (fn this.selectItem "")}}
+                  class="dpc-item-card {{if (eq this.modalCurrentValue '') 'is-selected'}}"
+                  {{on "click" (fn this.selectFromModal "")}}
                 >
                   <span class="dpc-item-none">Aucun</span>
                 </button>
 
-                {{#each this.slotItems key="id" as |item|}}
+                {{#each this.filteredModalItems key="id" as |item|}}
                   <div
-                    class="dpc-item-card {{if (eq this.currentSlotValue item.id) 'is-selected'}} {{if (not item.unlocked) 'is-locked'}}"
+                    class="dpc-item-card {{if (eq this.modalCurrentValue item.id) 'is-selected'}}"
                   >
                     <button
                       type="button"
                       class="dpc-item-select-btn"
-                      disabled={{not item.unlocked}}
-                      {{on "click" (fn this.selectItem item.id)}}
+                      {{on "click" (fn this.selectFromModal item.id)}}
                     >
-                      <img src={{item.url}} alt={{item.name}} class="dpc-item-thumb" />
-                      <span class="dpc-item-name">{{item.name}}</span>
-                      <span class="dpc-item-badge">
-                        {{#if item.unlocked}}
-                          ✓ {{item.unlock_label}}
-                        {{else}}
-                          🔒 {{item.unlock_label}}
-                        {{/if}}
+                      <span class="dpc-item-thumb-wrap">
+                        <img
+                          src={{item.url}}
+                          alt={{item.name}}
+                          class="dpc-item-thumb"
+                          loading="lazy"
+                        />
                       </span>
+                      <span class="dpc-item-name">{{item.name}}</span>
+                      {{#if item.category}}
+                        <span class="dpc-item-cat-tag">{{item.category}}</span>
+                      {{/if}}
                     </button>
 
                     {{#if this.isStaff}}
                       <button
                         type="button"
                         class="dpc-item-delete"
-                        title="Supprimer du catalogue"
+                        title="Supprimer de la bibliothèque"
                         {{on "click" (fn this.deleteAdminItem item.id)}}
                       >
                         ✕
@@ -592,7 +840,19 @@ export default class ProfileCosmeticsPicker extends Component {
                 {{/each}}
               </div>
 
-              {{#if this.allowCustomUrls}}
+              {{#if (eq this.filteredModalItems.length 0)}}
+                {{#if (gt this.modalSlotItems.length 0)}}
+                  <p class="dpc-modal-empty">
+                    Aucun cosmétique ne correspond à ce filtre.
+                  </p>
+                {{/if}}
+              {{/if}}
+            {{/if}}
+
+            {{! IMPORT PERSONNEL OU URL LIBRE }}
+            {{#if this.allowCustomUrls}}
+              <div class="dpc-modal-section">
+                <h4>📁 Utiliser votre propre image / GIF</h4>
                 <div class="dpc-custom-url-row">
                   <label class="btn btn-default dpc-upload-btn {{if this.uploadingCustom 'is-disabled'}}">
                     <span>
@@ -616,96 +876,81 @@ export default class ProfileCosmeticsPicker extends Component {
                   />
                   <button
                     type="button"
-                    class="btn btn-default"
+                    class="btn btn-primary"
                     {{on "click" this.applyCustomUrl}}
                   >
-                    Tester
+                    Appliquer
                   </button>
                 </div>
                 <p class="dpc-upload-hint">
-                  GIF, WebP animé, PNG ou JPG (max {{this.maxUploadKb}} Ko). Pensez à cliquer sur « Enregistrer mes effets ».
+                  GIF, WebP animé, PNG ou JPG (max {{this.maxUploadKb}} Ko).
                 </p>
-              {{/if}}
-
-              {{#if this.isStaff}}
-                <div class="dpc-admin-form">
-                  <strong>Admin : ajouter un cosmétique dans cet onglet</strong>
-                  <div class="dpc-admin-fields">
-                    <input
-                      type="text"
-                      class="dpc-input"
-                      placeholder="Nom (ex : Anneau de feu)"
-                      value={{this.adminName}}
-                      {{on "input" (fn this.updateAdminField "adminName")}}
-                    />
-
-                    <label class="btn btn-default dpc-upload-btn {{if this.uploadingAdmin 'is-disabled'}}">
-                      <span>
-                        {{if this.uploadingAdmin "⏳ Envoi..." "📁 Importer"}}
-                      </span>
-                      <input
-                        type="file"
-                        class="dpc-hidden-file-input"
-                        accept=".gif,.webp,.png,.jpg,.jpeg,image/gif,image/webp,image/png,image/jpeg"
-                        disabled={{this.uploadingAdmin}}
-                        {{on "change" this.uploadAdminFile}}
-                      />
-                    </label>
-
-                    <input
-                      type="text"
-                      class="dpc-input"
-                      placeholder="URL (/uploads/...)"
-                      value={{this.adminUrl}}
-                      {{on "input" (fn this.updateAdminField "adminUrl")}}
-                    />
-
-                    <select
-                      class="dpc-input"
-                      value={{this.adminUnlockType}}
-                      {{on "change" (fn this.updateAdminField "adminUnlockType")}}
-                    >
-                      <option value="free" selected={{eq this.adminUnlockType "free"}}>
-                        Libre (tous)
-                      </option>
-                      <option value="games_played" selected={{eq this.adminUnlockType "games_played"}}>
-                        Nb de parties
-                      </option>
-                      <option value="victories" selected={{eq this.adminUnlockType "victories"}}>
-                        Nb de victoires
-                      </option>
-                      <option value="records" selected={{eq this.adminUnlockType "records"}}>
-                        Nb de records #1
-                      </option>
-                      <option value="staff" selected={{eq this.adminUnlockType "staff"}}>
-                        Staff uniquement
-                      </option>
-                    </select>
-
-                    <input
-                      type="number"
-                      min="0"
-                      class="dpc-input dpc-input--num"
-                      value={{this.adminUnlockThreshold}}
-                      title="Seuil à atteindre"
-                      {{on "input" (fn this.updateAdminField "adminUnlockThreshold")}}
-                    />
-
-                    <button
-                      type="button"
-                      class="btn btn-default"
-                      disabled={{this.addingAdminItem}}
-                      {{on "click" this.addAdminItem}}
-                    >
-                      + Ajouter
-                    </button>
-                  </div>
-                </div>
-              {{/if}}
+              </div>
             {{/if}}
-          </div>
-        </div>
-      </section>
+
+            {{! AJOUT ADMIN DANS CETTE BIBLIOTHÈQUE }}
+            {{#if this.isStaff}}
+              <div class="dpc-modal-section dpc-admin-section">
+                <h4>🛠️ Admin : ajouter à cette bibliothèque</h4>
+                <div class="dpc-admin-fields">
+                  <input
+                    type="text"
+                    class="dpc-input"
+                    placeholder="Nom (ex : Anneau de feu)"
+                    value={{this.adminName}}
+                    {{on "input" (fn this.updateAdminField "adminName")}}
+                  />
+                  <input
+                    type="text"
+                    class="dpc-input"
+                    list="dpc-admin-categories"
+                    placeholder="Catégorie (optionnel, ex : Feu, Néon, Pirate)"
+                    value={{this.adminCategory}}
+                    {{on "input" (fn this.updateAdminField "adminCategory")}}
+                  />
+                  <datalist id="dpc-admin-categories">
+                    {{#each this.modalCategories.list as |cat|}}
+                      <option value={{cat}}></option>
+                    {{/each}}
+                  </datalist>
+                </div>
+
+                <div class="dpc-admin-fields">
+                  <label class="btn btn-default dpc-upload-btn {{if this.uploadingAdmin 'is-disabled'}}">
+                    <span>
+                      {{if this.uploadingAdmin "⏳ Envoi..." "📁 Importer"}}
+                    </span>
+                    <input
+                      type="file"
+                      class="dpc-hidden-file-input"
+                      accept=".gif,.webp,.png,.jpg,.jpeg,image/gif,image/webp,image/png,image/jpeg"
+                      disabled={{this.uploadingAdmin}}
+                      {{on "change" this.uploadAdminFile}}
+                    />
+                  </label>
+
+                  <input
+                    type="text"
+                    class="dpc-input"
+                    placeholder="URL (/uploads/...)"
+                    value={{this.adminUrl}}
+                    {{on "input" (fn this.updateAdminField "adminUrl")}}
+                  />
+
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    disabled={{this.addingAdminItem}}
+                    {{on "click" this.addAdminItem}}
+                  >
+                    + Ajouter
+                  </button>
+                </div>
+              </div>
+            {{/if}}
+          </:body>
+        </DModal>
+      {{/if}}
     {{/if}}
   </template>
 }
