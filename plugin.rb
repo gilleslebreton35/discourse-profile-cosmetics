@@ -1,6 +1,6 @@
 # name: discourse-profile-cosmetics
-# about: Personnalisation animée des cartes profil (bannière, bulle de statut, couleur, cadres d'avatar, plaques, effets) avec déblocage et upload direct
-# version: 1.3.0
+# about: Personnalisation animée des cartes profil (bannière, bulle de statut, couleur, cadres d'avatar, plaques, effets) avec bibliothèque par catégories et upload direct
+# version: 1.4.0
 # authors: Gilles
 
 enabled_site_setting :profile_cosmetics_enabled
@@ -39,6 +39,10 @@ after_initialize do
     put "/profile-cosmetics/selection" => "profile_cosmetics#update_selection"
     post "/profile-cosmetics/upload" => "profile_cosmetics#upload"
     post "/profile-cosmetics/admin/items" => "profile_cosmetics#create_item"
+    put "/profile-cosmetics/admin/items/:id" => "profile_cosmetics#update_item"
     delete "/profile-cosmetics/admin/items/:id" => "profile_cosmetics#destroy_item"
+    post "/profile-cosmetics/admin/categories" => "profile_cosmetics#create_category"
+    put "/profile-cosmetics/admin/categories" => "profile_cosmetics#rename_category"
+    delete "/profile-cosmetics/admin/categories" => "profile_cosmetics#destroy_category"
   end
 end
