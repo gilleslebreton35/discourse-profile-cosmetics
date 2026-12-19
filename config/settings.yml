@@ -8,3 +8,8 @@ plugins:
   profile_cosmetics_show_in_posts:
     default: true
     client: true
+  profile_cosmetics_max_upload_kb:
+    default: 2048
+    min: 64
+    max: 10240
+    client: true
