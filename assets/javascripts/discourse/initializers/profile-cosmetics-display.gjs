@@ -1,25 +1,54 @@
 import { apiInitializer } from "discourse/lib/api";
 
-function applyCosmeticsToElement(el, cosmetics) {
+function extractPresetKey(val) {
+  const str = String(val || "").trim();
+  if (!str.startsWith("preset:")) {
+    return null;
+  }
+  const key = str.slice("preset:".length);
+  return /^[a-z0-9-]+$/.test(key) ? key : null;
+}
+
+function isSafeCssUrl(url) {
+  const str = String(url || "").trim();
+  if (!/^(https?:\/\/|\/uploads\/)/i.test(str)) {
+    return false;
+  }
+  return !/["'()\s\\]/.test(str);
+}
+
+function applyPostSlot(el, rawValue, { cssVar, urlClass, presetAttr }) {
+  const presetKey = extractPresetKey(rawValue);
+  if (presetKey) {
+    el.setAttribute(presetAttr, presetKey);
+    el.style.removeProperty(cssVar);
+    el.classList.remove(urlClass);
+  } else if (rawValue && isSafeCssUrl(rawValue)) {
+    el.removeAttribute(presetAttr);
+    el.style.setProperty(cssVar, `url("${rawValue}")`);
+    el.classList.add(urlClass);
+  } else {
+    el.removeAttribute(presetAttr);
+    el.style.removeProperty(cssVar);
+    el.classList.remove(urlClass);
+  }
+}
+
+function applyCosmeticsToPost(el, cosmetics) {
   if (!el) {
     return;
   }
 
-  const map = {
-    avatar_frame: ["--dpc-avatar-frame", "dpc-has-frame"],
-    name_plate: ["--dpc-name-plate", "dpc-has-plate"],
-    card_effect: ["--dpc-card-effect", "dpc-has-effect"],
-  };
+  applyPostSlot(el, cosmetics?.avatar_frame, {
+    cssVar: "--dpc-avatar-frame",
+    urlClass: "dpc-has-frame",
+    presetAttr: "data-dpc-frame-preset",
+  });
 
-  Object.entries(map).forEach(([key, [cssVar, className]]) => {
-    const url = cosmetics?.[key];
-    if (url) {
-      el.style.setProperty(cssVar, `url("${url}")`);
-      el.classList.add(className);
-    } else {
-      el.style.removeProperty(cssVar);
-      el.classList.remove(className);
-    }
+  applyPostSlot(el, cosmetics?.name_plate, {
+    cssVar: "--dpc-name-plate",
+    urlClass: "dpc-has-plate",
+    presetAttr: "data-dpc-plate-preset",
   });
 }
 
@@ -38,7 +67,7 @@ export default apiInitializer("1.14.0", (api) => {
       const cosmetics = post?.user_profile_cosmetics;
       const article = elem.closest("article.boxed, .topic-post");
       if (article) {
-        applyCosmeticsToElement(article, cosmetics);
+        applyCosmeticsToPost(article, cosmetics);
       }
     },
     { id: "discourse-profile-cosmetics-post" }
