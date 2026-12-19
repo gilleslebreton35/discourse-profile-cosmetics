@@ -23,6 +23,7 @@ body #user-card.user-card.dpc-discord-layout {
 
   width: 340px !important;
   max-width: 92vw !important;
+  padding: 0 !important;
   border-radius: 16px !important;
   overflow: hidden;
   border: 1px solid var(--dpc-border) !important;
@@ -31,14 +32,14 @@ body #user-card.user-card.dpc-discord-layout {
   background-image: none !important;
   color: #f2f4f8 !important;
 
-  /* Bannière supérieure confinée à 112px */
+  /* Bannière supérieure de 124px */
   &::before {
     content: "";
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
-    height: 112px;
+    height: 124px;
     background-image: var(
       --dpc-card-banner,
       linear-gradient(135deg, #163d31 0%, #245f4a 52%, #0e1e1a 100%)
@@ -50,13 +51,12 @@ body #user-card.user-card.dpc-discord-layout {
     pointer-events: none;
   }
 
-  /* 68px = place l'avatar (82px) pile à cheval sur la bordure basse de la bannière (112px) */
   > .card-content,
   .card-content {
     position: relative !important;
     z-index: 1;
     margin: 0 !important;
-    padding: 68px 16px 16px !important;
+    padding: 0 16px 16px !important;
     background: transparent !important;
     color: #f2f4f8 !important;
     display: flex !important;
@@ -69,83 +69,112 @@ body #user-card.user-card.dpc-discord-layout {
     padding: 0 !important;
   }
 
-  /* Bloc Identité : Avatar -> Nom -> Boutons */
   .card-row.first-row,
   .first-row {
     display: flex !important;
     flex-direction: column !important;
     align-items: flex-start !important;
-    gap: 8px !important;
+    gap: 10px !important;
     margin: 0 !important;
     padding: 0 !important;
     position: relative !important;
     top: 0 !important;
   }
 
+  /* Avatar 88px descendu à 78px -> pile à cheval 50/50 sur la ligne des 124px */
+  .card-content .first-row .user-card-avatar,
   .user-card-avatar {
-    margin: 0 !important;
+    margin: 78px 0 4px 0 !important;
     padding: 0 !important;
     position: relative !important;
     top: 0 !important;
     left: 0 !important;
     float: none !important;
     transform: none !important;
-    width: 82px !important;
-    height: 82px !important;
+    width: 88px !important;
+    height: 88px !important;
     overflow: visible !important;
     z-index: 3;
 
     a.card-huge-avatar {
       display: block;
-      width: 82px;
-      height: 82px;
+      width: 88px;
+      height: 88px;
+      border-radius: 50%;
+      background: transparent !important;
+
+      &::before,
+      &::after {
+        display: none !important;
+        content: none !important;
+      }
     }
 
+    /* Avatar plein 88px + découpe externe via box-shadow (aucun espace dans l'anneau) */
     img.avatar {
-      width: 82px !important;
-      height: 82px !important;
+      width: 88px !important;
+      height: 88px !important;
       border-radius: 50% !important;
-      border: 5px solid var(--dpc-card-bg) !important;
+      border: 0 !important;
+      box-shadow: 0 0 0 6px var(--dpc-card-bg) !important;
       background: var(--dpc-card-bg);
       box-sizing: border-box;
       object-fit: cover;
+      display: block;
+    }
+
+    /* Supprime le cercle blanc / bouton d'édition au survol de l'avatar */
+    > button,
+    > .btn,
+    > a:not(.card-huge-avatar),
+    .edit-avatar,
+    .avatar-edit,
+    .avatar-upload,
+    .avatar-overlay,
+    .change-avatar {
+      display: none !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
     }
 
     .avatar-flair {
       top: -2px !important;
-      right: -2px !important;
+      right: -4px !important;
       bottom: auto !important;
       width: 22px !important;
       height: 22px !important;
       border-radius: 6px !important;
       background-size: cover !important;
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
-      z-index: 5;
+      z-index: 8;
     }
   }
 
-  /* Pastille verte collée en bas à droite du rond de l'avatar */
+  /* Pastille verte collée en bas à droite de l'avatar, dans la zone sombre */
   .user-card-avatar > .dpc-online-dot {
     position: absolute;
-    right: 1px;
-    bottom: 1px;
-    width: 20px;
-    height: 20px;
+    right: -2px;
+    bottom: -2px;
+    top: auto;
+    left: auto;
+    width: 22px;
+    height: 22px;
     border-radius: 50%;
     background: #23a55a;
     border: 4px solid var(--dpc-card-bg);
     box-sizing: border-box;
-    z-index: 7;
+    z-index: 8;
     pointer-events: none;
   }
 
-  /* Bulle de statut dégagée à droite de l'avatar (à cheval sur le bas de la bannière) */
+  /* Bulle de statut dégagée à droite de l'avatar, sous la bannière */
   .user-card-avatar > .dpc-status-bubble {
     position: absolute;
-    left: calc(100% + 18px);
-    bottom: 14px;
+    left: calc(100% + 22px);
+    bottom: 10px;
+    top: auto;
     width: max-content;
-    max-width: 196px;
+    max-width: 192px;
     padding: 6px 12px;
     border-radius: 15px;
     background: rgba(14, 18, 22, 0.92);
@@ -156,7 +185,7 @@ body #user-card.user-card.dpc-discord-layout {
     font-weight: 700;
     line-height: 1.25;
     box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
-    z-index: 7;
+    z-index: 8;
     pointer-events: none;
 
     &::before,
@@ -194,7 +223,7 @@ body #user-card.user-card.dpc-discord-layout {
   .names {
     width: 100%;
     padding: 0 !important;
-    margin: 2px 0 0 !important;
+    margin: 4px 0 0 !important;
     float: none !important;
     display: flex;
     flex-direction: column;
@@ -353,7 +382,6 @@ body #user-card.user-card.dpc-discord-layout {
       color: rgba(242, 244, 248, 0.82) !important;
     }
 
-    /* Empêche le gros rond blanc autour de l'icône globe */
     .d-icon,
     svg.d-icon {
       width: 14px !important;
@@ -513,16 +541,17 @@ body #user-card.user-card.dpc-discord-layout {
 }
 
 /* --- EFFETS ANIMÉS (IMAGES/GIFS) SUR LA CARTE PROFIL --- */
+/* inset: -9px sur un avatar de 88px = ratio 1,20x identique aux décorations Discord */
 body #user-card.user-card.dpc-has-frame .user-card-avatar::after {
   content: "";
   position: absolute;
-  inset: -11px;
+  inset: -9px;
   background-image: var(--dpc-avatar-frame);
   background-size: contain;
   background-position: center;
   background-repeat: no-repeat;
   pointer-events: none;
-  z-index: 4;
+  z-index: 5;
 }
 
 body #user-card.user-card.dpc-has-plate {
