@@ -3,6 +3,8 @@
 class ProfileCosmeticCatalog
   PLUGIN_NAME = "discourse-profile-cosmetics"
   STORE_KEY = "catalog_items_v1"
+  STORE_CATEGORIES_KEY = "catalog_categories_v1"
+  STORE_PRESET_CATS_KEY = "preset_categories_v1"
 
   SLOTS = %w[avatar_frame name_plate card_effect card_banner].freeze
   EXTRA_KEYS = %w[dpc_card_color dpc_status_text].freeze
@@ -42,6 +44,17 @@ class ProfileCosmeticCatalog
     BUILTIN_PRESETS_BY_ID[id.to_s]
   end
 
+  def self.clean_category_name(name)
+    name.to_s.strip.gsub(/\s+/, " ").truncate(40)
+  end
+
+  def self.normalize_category_key(name)
+    clean_category_name(name)
+      .unicode_normalize(:nfd)
+      .gsub(/\p{Mn}/, "")
+      .downcase
+  end
+
   def self.all_items
     raw = PluginStore.get(PLUGIN_NAME, STORE_KEY)
     return [] unless raw.is_a?(Array)
@@ -52,14 +65,164 @@ class ProfileCosmeticCatalog
         "slot" => item["slot"].to_s,
         "name" => item["name"].to_s,
         "url" => item["url"].to_s,
-        "category" => item["category"].to_s.strip,
+        "category" => clean_category_name(item["category"]),
         "is_preset" => false
       }
     end
   end
 
+  def self.stored_categories
+    raw = PluginStore.get(PLUGIN_NAME, STORE_CATEGORIES_KEY)
+    hash = raw.is_a?(Hash) ? raw : {}
+
+    SLOTS.each_with_object({}) do |slot, acc|
+      list = hash[slot].is_a?(Array) ? hash[slot] : []
+      acc[slot] = list.map { |c| clean_category_name(c) }.reject(&:blank?)
+    end
+  end
+
+  def self.save_stored_categories!(hash)
+    PluginStore.set(PLUGIN_NAME, STORE_CATEGORIES_KEY, hash)
+  end
+
+  def self.preset_category_overrides
+    raw = PluginStore.get(PLUGIN_NAME, STORE_PRESET_CATS_KEY)
+    raw.is_a?(Hash) ? raw : {}
+  end
+
+  def self.save_preset_category_overrides!(hash)
+    PluginStore.set(PLUGIN_NAME, STORE_PRESET_CATS_KEY, hash)
+  end
+
+  def self.presets_for_client
+    overrides = preset_category_overrides
+    BUILTIN_PRESETS.map do |preset|
+      cat = overrides.key?(preset["id"]) ? overrides[preset["id"]].to_s : preset["category"]
+      preset.merge("category" => clean_category_name(cat))
+    end
+  end
+
   def self.catalog_for_client
-    BUILTIN_PRESETS + all_items
+    presets_for_client + all_items
+  end
+
+  def self.categories_by_slot(items = catalog_for_client)
+    saved = stored_categories
+
+    SLOTS.each_with_object({}) do |slot, result|
+      seen = {}
+
+      saved[slot].each do |cat|
+        key = normalize_category_key(cat)
+        seen[key] ||= cat if key.present?
+      end
+
+      items.each do |item|
+        next unless item["slot"] == slot
+
+        cat = clean_category_name(item["category"])
+        key = normalize_category_key(cat)
+        seen[key] ||= cat if key.present?
+      end
+
+      result[slot] = seen.values.sort_by { |c| normalize_category_key(c) }
+    end
+  end
+
+  def self.create_category!(slot, name)
+    clean = clean_category_name(name)
+    key = normalize_category_key(clean)
+    return false if clean.blank?
+
+    saved = stored_categories
+    unless saved[slot].any? { |c| normalize_category_key(c) == key }
+      saved[slot] << clean
+      save_stored_categories!(saved)
+    end
+
+    clean
+  end
+
+  def self.rename_category!(slot, old_name, new_name)
+    old_key = normalize_category_key(old_name)
+    clean_new = clean_category_name(new_name)
+    new_key = normalize_category_key(clean_new)
+    return false if old_key.blank? || new_key.blank?
+
+    # 1. Met à jour la liste des catégories enregistrées
+    saved = stored_categories
+    saved[slot] = saved[slot].reject do |c|
+      k = normalize_category_key(c)
+      k == old_key || k == new_key
+    end
+    saved[slot] << clean_new
+    save_stored_categories!(saved)
+
+    # 2. Met à jour tous les goodies importés de cette rubrique
+    items = all_items
+    changed_items = false
+    items.each do |item|
+      next unless item["slot"] == slot
+      next unless normalize_category_key(item["category"]) == old_key
+
+      item["category"] = clean_new
+      changed_items = true
+    end
+    save_items!(items) if changed_items
+
+    # 3. Met à jour les presets CSS intégrés qui portaient cette catégorie
+    overrides = preset_category_overrides
+    changed_presets = false
+    BUILTIN_PRESETS.each do |preset|
+      next unless preset["slot"] == slot
+
+      current_cat = overrides.key?(preset["id"]) ? overrides[preset["id"]] : preset["category"]
+      next unless normalize_category_key(current_cat) == old_key
+
+      overrides[preset["id"]] = clean_new
+      changed_presets = true
+    end
+    save_preset_category_overrides!(overrides) if changed_presets
+
+    clean_new
+  end
+
+  def self.delete_category!(slot, name)
+    target_key = normalize_category_key(name)
+    return false if target_key.blank?
+
+    # 1. Retire de la liste des catégories enregistrées
+    saved = stored_categories
+    saved[slot] = saved[slot].reject { |c| normalize_category_key(c) == target_key }
+    save_stored_categories!(saved)
+
+    # 2. Passe les goodies importés en "Autres" (catégorie vide)
+    items = all_items
+    changed_items = false
+    items.each do |item|
+      next unless item["slot"] == slot
+      next unless normalize_category_key(item["category"]) == target_key
+
+      item["category"] = ""
+      changed_items = true
+    end
+    save_items!(items) if changed_items
+
+    # 3. Passe les presets CSS concernés en "Autres"
+    overrides = preset_category_overrides
+    changed_presets = false
+    BUILTIN_PRESETS.each do |preset|
+      next unless preset["slot"] == slot
+
+      current_cat = overrides.key?(preset["id"]) ? overrides[preset["id"]] : preset["category"]
+      next unless normalize_category_key(current_cat) == target_key
+
+      overrides[preset["id"]] = ""
+      changed_presets = true
+    end
+    save_preset_category_overrides!(overrides) if changed_presets
+
+    true
   end
 
   def self.save_items!(items)
