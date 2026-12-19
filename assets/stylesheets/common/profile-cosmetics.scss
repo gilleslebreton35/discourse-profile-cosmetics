@@ -1767,3 +1767,105 @@ html body #user-card[data-dpc-effect-preset="effect-glow"]::after,
 .dpc-preset-thumb--card_effect[data-preset="effect-glow"] {
   animation: dpc-border-glow 3.2s ease-in-out infinite;
 }
+/* =========================================================
+   GESTION DES CATÉGORIES & ÉDITION D'ÉLÉMENT (ADMIN MODAL)
+   ========================================================= */
+
+.dpc-item-edit {
+  position: absolute;
+  top: 4px;
+  right: 30px;
+  border: 0;
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+  background: rgba(35, 110, 210, 0.9);
+  color: #ffffff;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.dpc-edit-item-box {
+  background: var(--primary-very-low);
+  padding: 12px !important;
+  border-radius: 10px;
+  border: 1px solid var(--primary-low) !important;
+}
+
+.dpc-admin-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+
+  h4 {
+    margin: 0 !important;
+  }
+}
+
+.dpc-cat-manager {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--primary-very-low);
+  border: 1px solid var(--primary-low);
+}
+
+.dpc-cat-create-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+
+  .dpc-input {
+    flex: 1 1 200px;
+  }
+}
+
+.dpc-cat-manager-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dpc-cat-manager-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--secondary);
+  border: 1px solid var(--primary-low);
+}
+
+.dpc-cat-manager-name {
+  font-size: 0.84rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dpc-cat-manager-count {
+  margin-left: 4px;
+  font-size: 0.78rem;
+  color: var(--primary-medium);
+}
+
+.dpc-cat-manager-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.dpc-cat-rename-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
