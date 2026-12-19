@@ -39,6 +39,8 @@ function applyCosmeticsToPost(el, cosmetics) {
     return;
   }
 
+  el.classList.add("dpc-post-target");
+
   applyPostSlot(el, cosmetics?.avatar_frame, {
     cssVar: "--dpc-avatar-frame",
     urlClass: "dpc-has-frame",
@@ -52,6 +54,18 @@ function applyCosmeticsToPost(el, cosmetics) {
   });
 }
 
+function findPostContainer(elem, post) {
+  const direct = elem.closest(".topic-post, article[data-post-id], article.boxed");
+  if (direct) {
+    return direct;
+  }
+  if (post?.id) {
+    const article = document.querySelector(`article[data-post-id="${post.id}"]`);
+    return article?.closest(".topic-post") || article || null;
+  }
+  return null;
+}
+
 export default apiInitializer("1.14.0", (api) => {
   const siteSettings = api.container.lookup("service:site-settings");
   if (
@@ -61,13 +75,28 @@ export default apiInitializer("1.14.0", (api) => {
     return;
   }
 
+  if (typeof api.addTrackedPostProperties === "function") {
+    api.addTrackedPostProperties("user_profile_cosmetics");
+  }
+
   api.decorateCookedElement(
     (elem, helper) => {
       const post = helper?.getModel?.();
-      const cosmetics = post?.user_profile_cosmetics;
-      const article = elem.closest("article.boxed, .topic-post");
-      if (article) {
-        applyCosmeticsToPost(article, cosmetics);
+      if (!post) {
+        return;
+      }
+
+      const cosmetics = post.user_profile_cosmetics;
+      const apply = () => {
+        const container = findPostContainer(elem, post);
+        if (container) {
+          applyCosmeticsToPost(container, cosmetics);
+        }
+      };
+
+      apply();
+      if (!elem.isConnected) {
+        requestAnimationFrame(apply);
       }
     },
     { id: "discourse-profile-cosmetics-post" }
