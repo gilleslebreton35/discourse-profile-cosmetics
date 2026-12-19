@@ -6,7 +6,7 @@
    CARTE PROFIL — AGENCEMENT ÉPURÉ STYLE DISCORD
    ========================================================= */
 
-body #user-card.user-card.dpc-discord-layout {
+html body #user-card.user-card.dpc-discord-layout {
   --dpc-card-bg: #0d1614;
   --dpc-surface: rgba(0, 0, 0, 0.24);
   --dpc-border: rgba(255, 255, 255, 0.1);
@@ -32,14 +32,20 @@ body #user-card.user-card.dpc-discord-layout {
   background-image: none !important;
   color: #f2f4f8 !important;
 
-  /* Bannière supérieure de 124px */
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  /* Bannière supérieure de 136px */
   &::before {
     content: "";
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
-    height: 124px;
+    height: 136px;
     background-image: var(
       --dpc-card-banner,
       linear-gradient(135deg, #163d31 0%, #245f4a 52%, #0e1e1a 100%)
@@ -51,12 +57,17 @@ body #user-card.user-card.dpc-discord-layout {
     pointer-events: none;
   }
 
+  /* 80px de padding-top -> l'avatar (88px) démarre vers la mi-hauteur de la bannière (136px)
+     et chevauche sa bordure basse (80px -> 168px) */
   > .card-content,
   .card-content {
     position: relative !important;
+    top: 0 !important;
+    left: 0 !important;
+    transform: none !important;
     z-index: 1;
     margin: 0 !important;
-    padding: 0 16px 16px !important;
+    padding: 80px 16px 16px !important;
     background: transparent !important;
     color: #f2f4f8 !important;
     display: flex !important;
@@ -65,6 +76,9 @@ body #user-card.user-card.dpc-discord-layout {
   }
 
   .card-row {
+    position: relative !important;
+    top: 0 !important;
+    transform: none !important;
     margin: 0 !important;
     padding: 0 !important;
   }
@@ -79,12 +93,14 @@ body #user-card.user-card.dpc-discord-layout {
     padding: 0 !important;
     position: relative !important;
     top: 0 !important;
+    transform: none !important;
   }
 
-  /* Avatar 88px descendu à 78px -> pile à cheval 50/50 sur la ligne des 124px */
+  /* Avatar circulaire 88px à cheval sur la limite basse de la bannière */
   .card-content .first-row .user-card-avatar,
   .user-card-avatar {
-    margin: 78px 0 4px 0 !important;
+    margin: 0 0 6px 0 !important;
+    margin-block-start: 0 !important;
     padding: 0 !important;
     position: relative !important;
     top: 0 !important;
@@ -98,6 +114,12 @@ body #user-card.user-card.dpc-discord-layout {
 
     a.card-huge-avatar {
       display: block;
+      position: relative;
+      z-index: 2;
+      margin: 0 !important;
+      padding: 0 !important;
+      top: 0 !important;
+      transform: none !important;
       width: 88px;
       height: 88px;
       border-radius: 50%;
@@ -110,15 +132,17 @@ body #user-card.user-card.dpc-discord-layout {
       }
     }
 
-    /* Avatar plein 88px + découpe externe via box-shadow (aucun espace dans l'anneau) */
+    /* Avatar plein 88px + découpe externe via box-shadow (aucun jour dans l'anneau) */
     img.avatar {
+      position: relative;
+      z-index: 2;
       width: 88px !important;
       height: 88px !important;
+      margin: 0 !important;
       border-radius: 50% !important;
       border: 0 !important;
       box-shadow: 0 0 0 6px var(--dpc-card-bg) !important;
       background: var(--dpc-card-bg);
-      box-sizing: border-box;
       object-fit: cover;
       display: block;
     }
@@ -150,7 +174,7 @@ body #user-card.user-card.dpc-discord-layout {
     }
   }
 
-  /* Pastille verte collée en bas à droite de l'avatar, dans la zone sombre */
+  /* Pastille verte en bas à droite de l'avatar, dans la zone sombre sous la bannière */
   .user-card-avatar > .dpc-online-dot {
     position: absolute;
     right: -2px;
@@ -162,19 +186,18 @@ body #user-card.user-card.dpc-discord-layout {
     border-radius: 50%;
     background: #23a55a;
     border: 4px solid var(--dpc-card-bg);
-    box-sizing: border-box;
     z-index: 8;
     pointer-events: none;
   }
 
-  /* Bulle de statut dégagée à droite de l'avatar, sous la bannière */
+  /* Bulle de statut posée juste sous la bannière, à droite de la moitié basse de l'avatar */
   .user-card-avatar > .dpc-status-bubble {
     position: absolute;
-    left: calc(100% + 22px);
-    bottom: 10px;
-    top: auto;
+    left: calc(100% + 18px);
+    top: 56px;
+    bottom: auto;
     width: max-content;
-    max-width: 192px;
+    max-width: 196px;
     padding: 6px 12px;
     border-radius: 15px;
     background: rgba(14, 18, 22, 0.92);
@@ -200,15 +223,15 @@ body #user-card.user-card.dpc-discord-layout {
     &::before {
       width: 10px;
       height: 10px;
-      left: -7px;
-      bottom: 5px;
+      left: -6px;
+      top: 4px;
     }
 
     &::after {
       width: 5px;
       height: 5px;
       left: -13px;
-      bottom: 13px;
+      top: -2px;
     }
   }
 
@@ -326,9 +349,11 @@ body #user-card.user-card.dpc-discord-layout {
     }
   }
 
-  /* Panneau interne sombre pour bio, localisation et site web */
+  /* Panneau interne sombre pour bio, localisation et site web (sans débordement ni doublon) */
   .second-row,
   .location-and-website {
+    width: 100% !important;
+    max-width: 100% !important;
     margin: 0 !important;
     padding: 10px 12px !important;
     border-radius: 10px;
@@ -337,6 +362,7 @@ body #user-card.user-card.dpc-discord-layout {
     font-size: 0.82rem;
     line-height: 1.4;
     color: rgba(242, 244, 248, 0.88) !important;
+    overflow: hidden;
 
     &:empty {
       display: none !important;
@@ -352,6 +378,7 @@ body #user-card.user-card.dpc-discord-layout {
       color: #4eb2ff !important;
       font-weight: 600;
       text-decoration: none;
+      overflow-wrap: anywhere;
 
       &:hover {
         text-decoration: underline;
@@ -362,17 +389,14 @@ body #user-card.user-card.dpc-discord-layout {
   .location-and-website {
     display: flex !important;
     flex-direction: column !important;
+    align-items: flex-start !important;
     gap: 6px !important;
 
-    > span,
-    > div,
     .location,
     .website-name,
     .map-location,
     .user-location-widget {
-      display: flex !important;
-      align-items: flex-start !important;
-      gap: 7px !important;
+      max-width: 100%;
       margin: 0 !important;
       padding: 0 !important;
       border: 0 !important;
@@ -380,6 +404,7 @@ body #user-card.user-card.dpc-discord-layout {
       font-size: 0.8rem !important;
       line-height: 1.35 !important;
       color: rgba(242, 244, 248, 0.82) !important;
+      text-align: left !important;
     }
 
     .d-icon,
@@ -387,16 +412,20 @@ body #user-card.user-card.dpc-discord-layout {
       width: 14px !important;
       height: 14px !important;
       min-width: 14px !important;
-      margin-top: 2px;
+      flex: 0 0 14px !important;
+      margin-right: 6px;
       padding: 0 !important;
       border-radius: 0 !important;
       background: transparent !important;
       color: rgba(242, 244, 248, 0.65) !important;
+      vertical-align: -2px;
     }
   }
 
   /* Métadonnées regroupées dans un panneau compact en ligne */
   .metadata-row {
+    width: 100% !important;
+    max-width: 100% !important;
     margin: 0 !important;
     padding: 10px 12px !important;
     border-radius: 10px;
@@ -456,6 +485,7 @@ body #user-card.user-card.dpc-discord-layout {
 
   .user-custom-fields,
   .public-user-fields {
+    width: 100% !important;
     margin: 0 !important;
     padding: 8px 12px;
     border-radius: 10px;
@@ -499,6 +529,7 @@ body #user-card.user-card.dpc-discord-layout {
   }
 
   .dgs-user-card-stats {
+    width: 100% !important;
     margin: 0 !important;
     padding: 10px 12px;
     border-radius: 10px;
@@ -541,8 +572,7 @@ body #user-card.user-card.dpc-discord-layout {
 }
 
 /* --- EFFETS ANIMÉS (IMAGES/GIFS) SUR LA CARTE PROFIL --- */
-/* inset: -9px sur un avatar de 88px = ratio 1,20x identique aux décorations Discord */
-body #user-card.user-card.dpc-has-frame .user-card-avatar::after {
+html body #user-card.user-card.dpc-has-frame .user-card-avatar::after {
   content: "";
   position: absolute;
   inset: -9px;
@@ -554,7 +584,7 @@ body #user-card.user-card.dpc-has-frame .user-card-avatar::after {
   z-index: 5;
 }
 
-body #user-card.user-card.dpc-has-plate {
+html body #user-card.user-card.dpc-has-plate {
   .names h1 a,
   .names .names__primary a {
     display: inline-flex !important;
@@ -569,7 +599,7 @@ body #user-card.user-card.dpc-has-plate {
   }
 }
 
-body #user-card.user-card.dpc-has-effect::after {
+html body #user-card.user-card.dpc-has-effect::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -581,6 +611,7 @@ body #user-card.user-card.dpc-has-effect::after {
   pointer-events: none;
   z-index: 9;
 }
+
 /* --- RENDU (IMAGES/GIFS) DANS LES MESSAGES --- */
 .dpc-post-target.dpc-has-frame {
   .topic-avatar,
@@ -732,7 +763,7 @@ body #user-card.user-card.dpc-has-effect::after {
 
 .dpc-preview-banner {
   position: relative;
-  height: 86px;
+  height: 92px;
   background: linear-gradient(135deg, #163d31, #245f4a, #0e1e1a);
   overflow: hidden;
 }
@@ -784,8 +815,8 @@ body #user-card.user-card.dpc-has-effect::after {
 
 .dpc-preview-online-dot {
   position: absolute;
-  right: 1px;
-  bottom: 1px;
+  right: -1px;
+  bottom: -1px;
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -796,7 +827,7 @@ body #user-card.user-card.dpc-has-effect::after {
 
 .dpc-preview-bubble {
   position: relative;
-  margin-bottom: 16px;
+  margin-bottom: 4px;
   padding: 5px 10px;
   border-radius: 14px;
   background: rgba(14, 18, 22, 0.9);
@@ -822,14 +853,14 @@ body #user-card.user-card.dpc-has-effect::after {
     width: 8px;
     height: 8px;
     left: -5px;
-    bottom: 2px;
+    top: 4px;
   }
 
   &::after {
     width: 4px;
     height: 4px;
     left: -10px;
-    bottom: 9px;
+    top: -1px;
   }
 }
 
@@ -1371,7 +1402,7 @@ body #user-card.user-card.dpc-has-effect::after {
    1. PRESETS — CADRES D'AVATAR (CARTE + POSTS + APERÇU + MODAL)
    ========================================================= */
 
-#user-card.user-card[data-dpc-frame-preset] .user-card-avatar,
+html body #user-card.user-card[data-dpc-frame-preset] .user-card-avatar,
 .dpc-post-target[data-dpc-frame-preset] a.trigger-user-card,
 .dpc-post-target[data-dpc-frame-preset] a.main-avatar {
   position: relative;
@@ -1393,7 +1424,7 @@ body #user-card.user-card.dpc-has-effect::after {
     -webkit-mask-composite: xor;
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask-composite: exclude;
-    z-index: 4;
+    z-index: 5;
   }
 
   &::before {
@@ -1466,7 +1497,7 @@ body #user-card.user-card.dpc-has-effect::after {
   }
 }
 
-#user-card[data-dpc-frame-preset="frame-fire"] .user-card-avatar,
+html body #user-card[data-dpc-frame-preset="frame-fire"] .user-card-avatar,
 .dpc-post-target[data-dpc-frame-preset="frame-fire"] a.trigger-user-card,
 .dpc-post-target[data-dpc-frame-preset="frame-fire"] a.main-avatar,
 .dpc-preview-frame-preset[data-preset="frame-fire"],
@@ -1480,7 +1511,7 @@ body #user-card.user-card.dpc-has-effect::after {
   }
 }
 
-#user-card[data-dpc-frame-preset="frame-energy"] .user-card-avatar,
+html body #user-card[data-dpc-frame-preset="frame-energy"] .user-card-avatar,
 .dpc-post-target[data-dpc-frame-preset="frame-energy"] a.trigger-user-card,
 .dpc-post-target[data-dpc-frame-preset="frame-energy"] a.main-avatar,
 .dpc-preview-frame-preset[data-preset="frame-energy"],
@@ -1494,7 +1525,7 @@ body #user-card.user-card.dpc-has-effect::after {
   }
 }
 
-#user-card[data-dpc-frame-preset="frame-gold"] .user-card-avatar,
+html body #user-card[data-dpc-frame-preset="frame-gold"] .user-card-avatar,
 .dpc-post-target[data-dpc-frame-preset="frame-gold"] a.trigger-user-card,
 .dpc-post-target[data-dpc-frame-preset="frame-gold"] a.main-avatar,
 .dpc-preview-frame-preset[data-preset="frame-gold"],
@@ -1508,7 +1539,7 @@ body #user-card.user-card.dpc-has-effect::after {
   }
 }
 
-#user-card[data-dpc-frame-preset="frame-rainbow"] .user-card-avatar,
+html body #user-card[data-dpc-frame-preset="frame-rainbow"] .user-card-avatar,
 .dpc-post-target[data-dpc-frame-preset="frame-rainbow"] a.trigger-user-card,
 .dpc-post-target[data-dpc-frame-preset="frame-rainbow"] a.main-avatar,
 .dpc-preview-frame-preset[data-preset="frame-rainbow"],
@@ -1522,7 +1553,7 @@ body #user-card.user-card.dpc-has-effect::after {
   }
 }
 
-#user-card[data-dpc-frame-preset="frame-emerald"] .user-card-avatar,
+html body #user-card[data-dpc-frame-preset="frame-emerald"] .user-card-avatar,
 .dpc-post-target[data-dpc-frame-preset="frame-emerald"] a.trigger-user-card,
 .dpc-post-target[data-dpc-frame-preset="frame-emerald"] a.main-avatar,
 .dpc-preview-frame-preset[data-preset="frame-emerald"],
@@ -1536,7 +1567,7 @@ body #user-card.user-card.dpc-has-effect::after {
   }
 }
 
-#user-card[data-dpc-frame-preset="frame-cosmos"] .user-card-avatar,
+html body #user-card[data-dpc-frame-preset="frame-cosmos"] .user-card-avatar,
 .dpc-post-target[data-dpc-frame-preset="frame-cosmos"] a.trigger-user-card,
 .dpc-post-target[data-dpc-frame-preset="frame-cosmos"] a.main-avatar,
 .dpc-preview-frame-preset[data-preset="frame-cosmos"],
@@ -1554,8 +1585,8 @@ body #user-card.user-card.dpc-has-effect::after {
    2. PRESETS — PLAQUES DE PSEUDO
    ========================================================= */
 
-#user-card.user-card[data-dpc-plate-preset] .names h1 a,
-#user-card.user-card[data-dpc-plate-preset] .names .names__primary a,
+html body #user-card.user-card[data-dpc-plate-preset] .names h1 a,
+html body #user-card.user-card[data-dpc-plate-preset] .names .names__primary a,
 .dpc-post-target[data-dpc-plate-preset] .topic-meta-data .names .first a,
 .dpc-post-target[data-dpc-plate-preset] .topic-meta-data .names .username a,
 .dpc-preview-name.dpc-has-plate-preset {
@@ -1583,8 +1614,8 @@ body #user-card.user-card.dpc-has-effect::after {
   }
 }
 
-#user-card[data-dpc-plate-preset="plate-gold"] .names h1 a,
-#user-card[data-dpc-plate-preset="plate-gold"] .names .names__primary a,
+html body #user-card[data-dpc-plate-preset="plate-gold"] .names h1 a,
+html body #user-card[data-dpc-plate-preset="plate-gold"] .names .names__primary a,
 .dpc-post-target[data-dpc-plate-preset="plate-gold"] .topic-meta-data .names .first a,
 .dpc-post-target[data-dpc-plate-preset="plate-gold"] .topic-meta-data .names .username a,
 .dpc-preview-name[data-preset="plate-gold"],
@@ -1592,8 +1623,8 @@ body #user-card.user-card.dpc-has-effect::after {
   background-image: linear-gradient(120deg, #5c4014, #c5a059, #f3d485, #7d5920) !important;
 }
 
-#user-card[data-dpc-plate-preset="plate-fire"] .names h1 a,
-#user-card[data-dpc-plate-preset="plate-fire"] .names .names__primary a,
+html body #user-card[data-dpc-plate-preset="plate-fire"] .names h1 a,
+html body #user-card[data-dpc-plate-preset="plate-fire"] .names .names__primary a,
 .dpc-post-target[data-dpc-plate-preset="plate-fire"] .topic-meta-data .names .first a,
 .dpc-post-target[data-dpc-plate-preset="plate-fire"] .topic-meta-data .names .username a,
 .dpc-preview-name[data-preset="plate-fire"],
@@ -1601,8 +1632,8 @@ body #user-card.user-card.dpc-has-effect::after {
   background-image: linear-gradient(120deg, #5a0b0b, #d84315, #ff9100, #8e1414) !important;
 }
 
-#user-card[data-dpc-plate-preset="plate-cyber"] .names h1 a,
-#user-card[data-dpc-plate-preset="plate-cyber"] .names .names__primary a,
+html body #user-card[data-dpc-plate-preset="plate-cyber"] .names h1 a,
+html body #user-card[data-dpc-plate-preset="plate-cyber"] .names .names__primary a,
 .dpc-post-target[data-dpc-plate-preset="plate-cyber"] .topic-meta-data .names .first a,
 .dpc-post-target[data-dpc-plate-preset="plate-cyber"] .topic-meta-data .names .username a,
 .dpc-preview-name[data-preset="plate-cyber"],
@@ -1610,8 +1641,8 @@ body #user-card.user-card.dpc-has-effect::after {
   background-image: linear-gradient(120deg, #0077b6, #9b5de5, #f15bb5, #00bbf9) !important;
 }
 
-#user-card[data-dpc-plate-preset="plate-aurora"] .names h1 a,
-#user-card[data-dpc-plate-preset="plate-aurora"] .names .names__primary a,
+html body #user-card[data-dpc-plate-preset="plate-aurora"] .names h1 a,
+html body #user-card[data-dpc-plate-preset="plate-aurora"] .names .names__primary a,
 .dpc-post-target[data-dpc-plate-preset="plate-aurora"] .topic-meta-data .names .first a,
 .dpc-post-target[data-dpc-plate-preset="plate-aurora"] .topic-meta-data .names .username a,
 .dpc-preview-name[data-preset="plate-aurora"],
@@ -1619,8 +1650,8 @@ body #user-card.user-card.dpc-has-effect::after {
   background-image: linear-gradient(120deg, #0a3d32, #1b998b, #23a55a, #0e4d64) !important;
 }
 
-#user-card[data-dpc-plate-preset="plate-cosmos"] .names h1 a,
-#user-card[data-dpc-plate-preset="plate-cosmos"] .names .names__primary a,
+html body #user-card[data-dpc-plate-preset="plate-cosmos"] .names h1 a,
+html body #user-card[data-dpc-plate-preset="plate-cosmos"] .names .names__primary a,
 .dpc-post-target[data-dpc-plate-preset="plate-cosmos"] .topic-meta-data .names .first a,
 .dpc-post-target[data-dpc-plate-preset="plate-cosmos"] .topic-meta-data .names .username a,
 .dpc-preview-name[data-preset="plate-cosmos"],
@@ -1638,7 +1669,7 @@ body #user-card.user-card.dpc-has-effect::after {
   display: block;
 }
 
-#user-card.user-card.dpc-discord-layout[data-dpc-banner-preset="banner-aurora"]::before,
+html body #user-card.user-card.dpc-discord-layout[data-dpc-banner-preset="banner-aurora"]::before,
 .dpc-preview-banner[data-preset="banner-aurora"],
 .dpc-preset-thumb--card_banner[data-preset="banner-aurora"] {
   background-image: linear-gradient(125deg, #09261f, #1d7a5f, #0d3b66, #23a55a, #0a201b) !important;
@@ -1646,7 +1677,7 @@ body #user-card.user-card.dpc-has-effect::after {
   animation: dpc-gradient-shift 9s ease infinite;
 }
 
-#user-card.user-card.dpc-discord-layout[data-dpc-banner-preset="banner-tavern"]::before,
+html body #user-card.user-card.dpc-discord-layout[data-dpc-banner-preset="banner-tavern"]::before,
 .dpc-preview-banner[data-preset="banner-tavern"],
 .dpc-preset-thumb--card_banner[data-preset="banner-tavern"] {
   background-image: linear-gradient(125deg, #1f140c, #6e481f, #c5a059, #3b2314, #1a110b) !important;
@@ -1654,7 +1685,7 @@ body #user-card.user-card.dpc-has-effect::after {
   animation: dpc-gradient-shift 10s ease infinite;
 }
 
-#user-card.user-card.dpc-discord-layout[data-dpc-banner-preset="banner-cosmos"]::before,
+html body #user-card.user-card.dpc-discord-layout[data-dpc-banner-preset="banner-cosmos"]::before,
 .dpc-preview-banner[data-preset="banner-cosmos"],
 .dpc-preset-thumb--card_banner[data-preset="banner-cosmos"] {
   background-image:
@@ -1666,7 +1697,7 @@ body #user-card.user-card.dpc-has-effect::after {
   animation: dpc-gradient-shift 11s ease infinite;
 }
 
-#user-card.user-card.dpc-discord-layout[data-dpc-banner-preset="banner-cyber"]::before,
+html body #user-card.user-card.dpc-discord-layout[data-dpc-banner-preset="banner-cyber"]::before,
 .dpc-preview-banner[data-preset="banner-cyber"],
 .dpc-preset-thumb--card_banner[data-preset="banner-cyber"] {
   background-image: linear-gradient(125deg, #120624, #6a0dad, #00b4d8, #ff007f, #120624) !important;
@@ -1678,7 +1709,7 @@ body #user-card.user-card.dpc-has-effect::after {
    4. PRESETS — EFFETS DE CARTE
    ========================================================= */
 
-#user-card.user-card[data-dpc-effect-preset]::after,
+html body #user-card.user-card[data-dpc-effect-preset]::after,
 .dpc-preview-effect-preset {
   content: "";
   position: absolute;
@@ -1695,7 +1726,7 @@ body #user-card.user-card.dpc-has-effect::after {
   display: block;
 }
 
-#user-card[data-dpc-effect-preset="effect-stars"]::after,
+html body #user-card[data-dpc-effect-preset="effect-stars"]::after,
 .dpc-preview-effect-preset[data-preset="effect-stars"],
 .dpc-preset-thumb--card_effect[data-preset="effect-stars"] {
   background-image:
@@ -1708,7 +1739,7 @@ body #user-card.user-card.dpc-has-effect::after {
   animation: dpc-twinkle 2.8s ease-in-out infinite;
 }
 
-#user-card[data-dpc-effect-preset="effect-embers"]::after,
+html body #user-card[data-dpc-effect-preset="effect-embers"]::after,
 .dpc-preview-effect-preset[data-preset="effect-embers"],
 .dpc-preset-thumb--card_effect[data-preset="effect-embers"] {
   background-image:
@@ -1719,7 +1750,7 @@ body #user-card.user-card.dpc-has-effect::after {
   animation: dpc-embers-rise 5.5s linear infinite;
 }
 
-#user-card[data-dpc-effect-preset="effect-glow"]::after,
+html body #user-card[data-dpc-effect-preset="effect-glow"]::after,
 .dpc-preview-effect-preset[data-preset="effect-glow"],
 .dpc-preset-thumb--card_effect[data-preset="effect-glow"] {
   animation: dpc-border-glow 3.2s ease-in-out infinite;
