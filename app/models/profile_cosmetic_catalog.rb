@@ -7,11 +7,20 @@ class ProfileCosmeticCatalog
   SLOTS = %w[avatar_frame name_plate card_effect card_banner].freeze
   EXTRA_KEYS = %w[dpc_card_color dpc_status_text].freeze
   FIELD_KEYS = (SLOTS.map { |slot| "dpc_#{slot}" } + EXTRA_KEYS).freeze
-  UNLOCK_TYPES = %w[free staff games_played victories records].freeze
 
   def self.all_items
     raw = PluginStore.get(PLUGIN_NAME, STORE_KEY)
-    raw.is_a?(Array) ? raw : []
+    return [] unless raw.is_a?(Array)
+
+    raw.map do |item|
+      {
+        "id" => item["id"].to_s,
+        "slot" => item["slot"].to_s,
+        "name" => item["name"].to_s,
+        "url" => item["url"].to_s,
+        "category" => item["category"].to_s.strip
+      }
+    end
   end
 
   def self.save_items!(items)
@@ -45,66 +54,6 @@ class ProfileCosmeticCatalog
     FIELD_KEYS.each_with_object({}) { |key, hash| hash[key] = cf[key] }
   rescue ::HasCustomFields::NotPreloadedError
     ::UserCustomField.where(user_id: user.id, name: FIELD_KEYS).pluck(:name, :value).to_h
-  end
-
-  def self.user_metrics(user)
-    metrics = {
-      is_staff: user.staff?,
-      games_played: 0,
-      victories: 0,
-      records: 0
-    }
-
-    if defined?(::GameScoreEntry)
-      stats = ::GameScoreEntry.stats_for_user(user, Guardian.new(user))
-      if stats.present?
-        metrics[:games_played] = stats[:total_entries].to_i
-        metrics[:victories] = stats[:victories_count].to_i
-        metrics[:records] = stats[:records_count].to_i
-      end
-    end
-
-    metrics
-  end
-
-  def self.unlocked_for?(item, metrics)
-    return true if metrics[:is_staff]
-
-    type = item["unlock_type"].to_s
-    threshold = item["unlock_threshold"].to_i
-
-    case type
-    when "free", ""
-      true
-    when "staff"
-      metrics[:is_staff]
-    when "games_played"
-      metrics[:games_played] >= threshold
-    when "victories"
-      metrics[:victories] >= threshold
-    when "records"
-      metrics[:records] >= threshold
-    else
-      true
-    end
-  end
-
-  def self.unlock_label(item)
-    type = item["unlock_type"].to_s
-    n = item["unlock_threshold"].to_i
-
-    case type
-    when "staff"
-      "Réservé au staff"
-    when "games_played"
-      "Débloqué à #{n} partie#{n > 1 ? 's' : ''}"
-    when "victories"
-      "Débloqué à #{n} victoire#{n > 1 ? 's' : ''}"
-    when "records"
-      "Débloqué à #{n} record#{n > 1 ? 's' : ''} #1"
-    else
-      "Libre"
-    end
   end
 
   def self.resolved_for_user(user)
