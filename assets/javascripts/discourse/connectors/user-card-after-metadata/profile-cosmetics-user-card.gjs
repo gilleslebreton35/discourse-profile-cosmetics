@@ -28,6 +28,15 @@ function isSafeCssUrl(url) {
   return !/["'()\s\\]/.test(str);
 }
 
+function extractPresetKey(val) {
+  const str = String(val || "").trim();
+  if (!str.startsWith("preset:")) {
+    return null;
+  }
+  const key = str.slice("preset:".length);
+  return /^[a-z0-9-]+$/.test(key) ? key : null;
+}
+
 function updateOverlay(card, cosmetics, user) {
   let overlay = card.querySelector(":scope > .dpc-card-overlay");
   const statusText = getStatusText(cosmetics, user);
@@ -64,6 +73,23 @@ function updateOverlay(card, cosmetics, user) {
   }
 }
 
+function applySlot(card, rawValue, { cssVar, urlClass, presetAttr }) {
+  const presetKey = extractPresetKey(rawValue);
+  if (presetKey) {
+    card.setAttribute(presetAttr, presetKey);
+    card.style.removeProperty(cssVar);
+    card.classList.remove(urlClass);
+  } else if (rawValue && isSafeCssUrl(rawValue)) {
+    card.removeAttribute(presetAttr);
+    card.style.setProperty(cssVar, `url("${rawValue}")`);
+    card.classList.add(urlClass);
+  } else {
+    card.removeAttribute(presetAttr);
+    card.style.removeProperty(cssVar);
+    card.classList.remove(urlClass);
+  }
+}
+
 function applyCosmeticsToCard(card, cosmetics, user) {
   if (!card) {
     return;
@@ -71,35 +97,32 @@ function applyCosmeticsToCard(card, cosmetics, user) {
 
   card.classList.add("dpc-discord-layout");
 
-  const varMap = {
-    avatar_frame: ["--dpc-avatar-frame", "dpc-has-frame"],
-    name_plate: ["--dpc-name-plate", "dpc-has-plate"],
-    card_effect: ["--dpc-card-effect", "dpc-has-effect"],
-  };
-
-  Object.entries(varMap).forEach(([key, [cssVar, className]]) => {
-    const url = cosmetics?.[key];
-    if (url && isSafeCssUrl(url)) {
-      card.style.setProperty(cssVar, `url("${url}")`);
-      card.classList.add(className);
-    } else {
-      card.style.removeProperty(cssVar);
-      card.classList.remove(className);
-    }
+  applySlot(card, cosmetics?.avatar_frame, {
+    cssVar: "--dpc-avatar-frame",
+    urlClass: "dpc-has-frame",
+    presetAttr: "data-dpc-frame-preset",
   });
 
-  // Bannière : priorité à dpc_card_banner, sinon repli sur card_background_upload_url natif
-  const bannerUrl =
-    cosmetics?.card_banner || user?.card_background_upload_url || null;
-  if (bannerUrl && isSafeCssUrl(bannerUrl)) {
-    card.style.setProperty("--dpc-card-banner", `url("${bannerUrl}")`);
-    card.classList.add("dpc-has-banner");
-  } else {
-    card.style.removeProperty("--dpc-card-banner");
-    card.classList.remove("dpc-has-banner");
-  }
+  applySlot(card, cosmetics?.name_plate, {
+    cssVar: "--dpc-name-plate",
+    urlClass: "dpc-has-plate",
+    presetAttr: "data-dpc-plate-preset",
+  });
 
-  // Teinte du corps de la carte
+  applySlot(card, cosmetics?.card_effect, {
+    cssVar: "--dpc-card-effect",
+    urlClass: "dpc-has-effect",
+    presetAttr: "data-dpc-effect-preset",
+  });
+
+  // Bannière : priorité au preset ou à l'URL du plugin, sinon repli sur la bannière Discourse native
+  const rawBanner = cosmetics?.card_banner || user?.card_background_upload_url || null;
+  applySlot(card, rawBanner, {
+    cssVar: "--dpc-card-banner",
+    urlClass: "dpc-has-banner",
+    presetAttr: "data-dpc-banner-preset",
+  });
+
   const color = cosmetics?.card_color;
   if (color && /^#[0-9a-fA-F]{6}$/.test(color)) {
     card.style.setProperty("--dpc-card-bg", color);
@@ -124,6 +147,12 @@ function clearCosmeticsFromCard(card) {
     "dpc-has-banner",
     "dpc-has-color"
   );
+  [
+    "data-dpc-frame-preset",
+    "data-dpc-plate-preset",
+    "data-dpc-effect-preset",
+    "data-dpc-banner-preset",
+  ].forEach((attr) => card.removeAttribute(attr));
   [
     "--dpc-avatar-frame",
     "--dpc-name-plate",
