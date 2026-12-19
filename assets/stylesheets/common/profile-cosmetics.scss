@@ -3,39 +3,42 @@
 }
 
 /* =========================================================
-   CARTE PROFIL — STYLE MODERNE À BANNIÈRE ANIMÉE
+   CARTE PROFIL — AGENCEMENT ÉPURÉ STYLE DISCORD
    ========================================================= */
 
-#user-card.user-card.dpc-discord-layout {
+body #user-card.user-card.dpc-discord-layout {
   --dpc-card-bg: #0d1614;
+  --dpc-surface: rgba(0, 0, 0, 0.24);
+  --dpc-border: rgba(255, 255, 255, 0.1);
   --primary: #f2f4f8;
   --primary-very-high: #eef1f6;
   --primary-high: #d2dae4;
-  --primary-medium: #a7b4c0;
+  --primary-medium: #b6c2cf;
   --primary-low-mid: rgba(255, 255, 255, 0.2);
   --primary-low: rgba(255, 255, 255, 0.11);
   --primary-very-low: rgba(255, 255, 255, 0.05);
   --secondary: var(--dpc-card-bg);
-  --tertiary: #3aa3ff;
-  --tertiary-hover: #6cbcff;
+  --tertiary: #4eb2ff;
+  --tertiary-hover: #7bc8ff;
 
-  width: 345px !important;
+  width: 340px !important;
   max-width: 92vw !important;
   border-radius: 16px !important;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid var(--dpc-border) !important;
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.65) !important;
   background-color: var(--dpc-card-bg) !important;
   background-image: none !important;
   color: #f2f4f8 !important;
 
+  /* Bannière supérieure confinée à 112px */
   &::before {
     content: "";
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
-    height: 122px;
+    height: 112px;
     background-image: var(
       --dpc-card-banner,
       linear-gradient(135deg, #163d31 0%, #245f4a 52%, #0e1e1a 100%)
@@ -47,50 +50,60 @@
     pointer-events: none;
   }
 
+  /* 68px = place l'avatar (82px) pile à cheval sur la bordure basse de la bannière (112px) */
+  > .card-content,
   .card-content {
-    position: relative;
+    position: relative !important;
     z-index: 1;
     margin: 0 !important;
-    padding: 76px 18px 16px !important;
+    padding: 68px 16px 16px !important;
     background: transparent !important;
     color: #f2f4f8 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
   }
 
+  .card-row {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Bloc Identité : Avatar -> Nom -> Boutons */
   .card-row.first-row,
   .first-row {
     display: flex !important;
     flex-direction: column !important;
     align-items: flex-start !important;
-    gap: 10px;
-    margin: 0 0 8px 0 !important;
+    gap: 8px !important;
+    margin: 0 !important;
     padding: 0 !important;
     position: relative !important;
     top: 0 !important;
   }
 
-  .card-content .first-row .user-card-avatar,
   .user-card-avatar {
-    margin: 0 0 4px 0 !important;
+    margin: 0 !important;
     padding: 0 !important;
     position: relative !important;
     top: 0 !important;
     left: 0 !important;
     float: none !important;
     transform: none !important;
-    width: 84px !important;
-    height: 84px !important;
+    width: 82px !important;
+    height: 82px !important;
     overflow: visible !important;
     z-index: 3;
 
     a.card-huge-avatar {
       display: block;
-      width: 84px;
-      height: 84px;
+      width: 82px;
+      height: 82px;
     }
 
     img.avatar {
-      width: 84px !important;
-      height: 84px !important;
+      width: 82px !important;
+      height: 82px !important;
       border-radius: 50% !important;
       border: 5px solid var(--dpc-card-bg) !important;
       background: var(--dpc-card-bg);
@@ -100,10 +113,10 @@
 
     .avatar-flair {
       top: -2px !important;
-      right: -4px !important;
+      right: -2px !important;
       bottom: auto !important;
-      width: 24px !important;
-      height: 24px !important;
+      width: 22px !important;
+      height: 22px !important;
       border-radius: 6px !important;
       background-size: cover !important;
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
@@ -111,13 +124,11 @@
     }
   }
 
-  /* Pastille de présence ancrée en bas à droite de l'avatar */
+  /* Pastille verte collée en bas à droite du rond de l'avatar */
   .user-card-avatar > .dpc-online-dot {
     position: absolute;
-    right: 0;
-    bottom: 0;
-    top: auto;
-    left: auto;
+    right: 1px;
+    bottom: 1px;
     width: 20px;
     height: 20px;
     border-radius: 50%;
@@ -128,24 +139,23 @@
     pointer-events: none;
   }
 
-  /* Bulle de statut ancrée à droite de l'avatar (jamais sur le pseudo) */
+  /* Bulle de statut dégagée à droite de l'avatar (à cheval sur le bas de la bannière) */
   .user-card-avatar > .dpc-status-bubble {
     position: absolute;
-    left: calc(100% + 14px);
-    bottom: 22px;
-    top: auto;
+    left: calc(100% + 18px);
+    bottom: 14px;
     width: max-content;
-    max-width: 205px;
+    max-width: 196px;
     padding: 6px 12px;
-    border-radius: 16px;
-    background: rgba(14, 18, 22, 0.9);
+    border-radius: 15px;
+    background: rgba(14, 18, 22, 0.92);
     backdrop-filter: blur(6px);
     border: 1px solid rgba(255, 255, 255, 0.12);
     color: #f4f7fa;
     font-size: 0.78rem;
     font-weight: 700;
     line-height: 1.25;
-    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.38);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
     z-index: 7;
     pointer-events: none;
 
@@ -154,20 +164,20 @@
       content: "";
       position: absolute;
       border-radius: 50%;
-      background: rgba(14, 18, 22, 0.9);
+      background: rgba(14, 18, 22, 0.92);
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
 
     &::before {
-      width: 11px;
-      height: 11px;
-      left: -6px;
-      bottom: 4px;
+      width: 10px;
+      height: 10px;
+      left: -7px;
+      bottom: 5px;
     }
 
     &::after {
-      width: 6px;
-      height: 6px;
+      width: 5px;
+      height: 5px;
       left: -13px;
       bottom: 13px;
     }
@@ -180,13 +190,15 @@
     overflow: hidden;
   }
 
+  /* Pseudo + nom complet bien regroupés */
   .names {
     width: 100%;
     padding: 0 !important;
-    margin: 6px 0 0 !important;
+    margin: 2px 0 0 !important;
     float: none !important;
-    position: relative;
-    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
 
     h1,
     h1 a,
@@ -202,10 +214,10 @@
     h1,
     .names__primary {
       margin: 0 !important;
-      font-size: 1.32rem !important;
+      font-size: 1.25rem !important;
       font-weight: 800 !important;
       line-height: 1.2;
-      display: flex;
+      display: inline-flex;
       align-items: center;
       gap: 6px;
       flex-wrap: wrap;
@@ -215,57 +227,64 @@
     h2.username,
     h2.full-name,
     .names__secondary {
-      display: inline-block;
-      font-size: 0.9rem !important;
+      font-size: 0.86rem !important;
       font-weight: 500 !important;
-      color: #b7c3cf !important;
-      margin: 2px 8px 0 0 !important;
+      color: rgba(242, 244, 248, 0.72) !important;
+      margin: 0 !important;
     }
 
     h3.title {
       display: inline-flex;
       align-items: center;
+      align-self: flex-start;
       gap: 4px;
       margin: 4px 0 0 !important;
       padding: 2px 9px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.11);
+      background: rgba(255, 255, 255, 0.12);
       border: 1px solid rgba(255, 255, 255, 0.1);
-      font-size: 0.74rem !important;
+      font-size: 0.72rem !important;
       font-weight: 700 !important;
       color: #eef2f6 !important;
-      vertical-align: middle;
     }
 
     .d-icon {
-      color: #c7d4df !important;
+      color: rgba(255, 255, 255, 0.85) !important;
+      width: 0.9em;
+      height: 0.9em;
     }
   }
 
+  /* Barre d'actions compacte et homogène */
   .usercard-controls {
     width: 100%;
-    margin: 6px 0 0 !important;
-    padding: 0;
+    margin: 2px 0 0 !important;
+    padding: 0 !important;
     list-style: none;
-    display: flex;
+    display: flex !important;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
     float: none !important;
 
     li {
-      flex: 1 1 110px;
+      flex: 1 1 0;
+      min-width: 90px;
       margin: 0 !important;
     }
 
     .btn {
       width: 100%;
+      height: 32px;
+      min-height: 32px;
       justify-content: center;
+      align-items: center;
+      gap: 6px;
       border-radius: 8px;
-      padding: 6px 10px;
+      padding: 0 10px;
       font-size: 0.8rem;
       font-weight: 600;
-      background: rgba(255, 255, 255, 0.08) !important;
-      border: 1px solid rgba(255, 255, 255, 0.12) !important;
+      background: var(--dpc-surface) !important;
+      border: 1px solid var(--dpc-border) !important;
       color: #f2f4f8 !important;
 
       &:hover {
@@ -273,26 +292,35 @@
       }
 
       .d-icon {
-        color: #dce4ec !important;
+        color: #eef2f6 !important;
       }
     }
   }
 
+  /* Panneau interne sombre pour bio, localisation et site web */
   .second-row,
   .location-and-website {
-    margin: 6px 0;
-    font-size: 0.86rem;
+    margin: 0 !important;
+    padding: 10px 12px !important;
+    border-radius: 10px;
+    background: var(--dpc-surface);
+    border: 1px solid var(--dpc-border);
+    font-size: 0.82rem;
     line-height: 1.4;
-    color: #dbe3eb !important;
+    color: rgba(242, 244, 248, 0.88) !important;
+
+    &:empty {
+      display: none !important;
+    }
 
     span,
     p,
     div {
-      color: #dbe3eb !important;
+      color: rgba(242, 244, 248, 0.88) !important;
     }
 
     a {
-      color: #3aa3ff !important;
+      color: #4eb2ff !important;
       font-weight: 600;
       text-decoration: none;
 
@@ -300,75 +328,99 @@
         text-decoration: underline;
       }
     }
+  }
 
+  .location-and-website {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+
+    > span,
+    > div,
     .location,
+    .website-name,
     .map-location,
     .user-location-widget {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
+      display: flex !important;
+      align-items: flex-start !important;
+      gap: 7px !important;
+      margin: 0 !important;
       padding: 0 !important;
       border: 0 !important;
       background: transparent !important;
-      color: #b7c3cf !important;
-      font-size: 0.82rem;
+      font-size: 0.8rem !important;
+      line-height: 1.35 !important;
+      color: rgba(242, 244, 248, 0.82) !important;
     }
 
-    .d-icon {
-      color: #93a3b0 !important;
+    /* Empêche le gros rond blanc autour de l'icône globe */
+    .d-icon,
+    svg.d-icon {
+      width: 14px !important;
+      height: 14px !important;
+      min-width: 14px !important;
+      margin-top: 2px;
+      padding: 0 !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      color: rgba(242, 244, 248, 0.65) !important;
     }
   }
 
+  /* Métadonnées regroupées dans un panneau compact en ligne */
   .metadata-row {
-    margin: 8px 0 0;
-    padding-top: 8px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    margin: 0 !important;
+    padding: 10px 12px !important;
+    border-radius: 10px;
+    background: var(--dpc-surface);
+    border: 1px solid var(--dpc-border);
 
     .metadata {
       display: flex !important;
+      flex-direction: row !important;
       flex-wrap: wrap !important;
       align-items: baseline !important;
-      gap: 4px 12px !important;
+      gap: 6px 14px !important;
       width: 100% !important;
 
+      > *,
       h3,
       > div {
         display: inline-flex !important;
         flex-direction: row !important;
+        flex: 0 1 auto !important;
         align-items: baseline !important;
         gap: 4px !important;
         width: auto !important;
-        max-width: none !important;
+        max-width: 100% !important;
         height: auto !important;
         margin: 0 !important;
         padding: 0 !important;
         border: 0 !important;
         border-radius: 0 !important;
         background: transparent !important;
-        font-size: 0.82rem !important;
+        font-size: 0.78rem !important;
         font-weight: 700 !important;
         line-height: 1.35 !important;
         color: #ffffff !important;
         white-space: nowrap !important;
-        overflow: visible !important;
         float: none !important;
 
         .desc {
           display: inline !important;
           margin: 0 !important;
-          font-size: 0.8rem !important;
+          font-size: 0.76rem !important;
           font-weight: 400 !important;
           text-transform: none !important;
           letter-spacing: 0 !important;
-          color: #aebac6 !important;
+          color: rgba(242, 244, 248, 0.68) !important;
         }
 
         span:not(.desc),
         a {
           color: #ffffff !important;
           font-weight: 700 !important;
-          font-size: 0.82rem !important;
-          white-space: nowrap !important;
+          font-size: 0.78rem !important;
         }
       }
     }
@@ -376,12 +428,16 @@
 
   .user-custom-fields,
   .public-user-fields {
-    margin-top: 8px;
-    font-size: 0.82rem;
+    margin: 0 !important;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: var(--dpc-surface);
+    border: 1px solid var(--dpc-border);
+    font-size: 0.8rem;
     color: #cfd9e2 !important;
 
     .user-field-name {
-      color: #9baab8 !important;
+      color: rgba(242, 244, 248, 0.68) !important;
       font-weight: 600;
     }
 
@@ -391,9 +447,9 @@
   }
 
   .badge-section {
-    margin-top: 10px;
-    padding-top: 8px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0;
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
@@ -405,21 +461,21 @@
 
     .user-badge,
     .more-user-badges a {
-      background: rgba(255, 255, 255, 0.08) !important;
-      border: 1px solid rgba(255, 255, 255, 0.1) !important;
+      background: var(--dpc-surface) !important;
+      border: 1px solid var(--dpc-border) !important;
       border-radius: 7px !important;
       padding: 2px 8px;
-      font-size: 0.76rem;
+      font-size: 0.74rem;
       color: #e6ecf2 !important;
     }
   }
 
   .dgs-user-card-stats {
-    margin-top: 10px;
-    padding: 10px;
+    margin: 0 !important;
+    padding: 10px 12px;
     border-radius: 10px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: var(--dpc-surface);
+    border: 1px solid var(--dpc-border);
 
     .dgs-uc-title,
     .dgs-uc-game-link,
@@ -457,10 +513,10 @@
 }
 
 /* --- EFFETS ANIMÉS (IMAGES/GIFS) SUR LA CARTE PROFIL --- */
-#user-card.user-card.dpc-has-frame .user-card-avatar::after {
+body #user-card.user-card.dpc-has-frame .user-card-avatar::after {
   content: "";
   position: absolute;
-  inset: -12px;
+  inset: -11px;
   background-image: var(--dpc-avatar-frame);
   background-size: contain;
   background-position: center;
@@ -469,12 +525,13 @@
   z-index: 4;
 }
 
-#user-card.user-card.dpc-has-plate {
+body #user-card.user-card.dpc-has-plate {
   .names h1 a,
   .names .names__primary a {
     display: inline-flex !important;
-    padding: 3px 12px !important;
-    border-radius: 8px !important;
+    align-items: center;
+    padding: 2px 10px !important;
+    border-radius: 7px !important;
     background-image: var(--dpc-name-plate) !important;
     background-size: cover !important;
     background-position: center !important;
@@ -483,7 +540,7 @@
   }
 }
 
-#user-card.user-card.dpc-has-effect::after {
+body #user-card.user-card.dpc-has-effect::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -495,7 +552,6 @@
   pointer-events: none;
   z-index: 9;
 }
-
 /* --- RENDU (IMAGES/GIFS) DANS LES MESSAGES --- */
 .dpc-post-target.dpc-has-frame {
   .topic-avatar,
