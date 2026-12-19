@@ -8,9 +8,11 @@ class ProfileCosmeticsController < ::ApplicationController
 
   def catalog
     cf = ProfileCosmeticCatalog.raw_fields_for_user(current_user)
+    items = ProfileCosmeticCatalog.catalog_for_client
 
     render_json_dump(
-      items: ProfileCosmeticCatalog.catalog_for_client,
+      items: items,
+      categories: ProfileCosmeticCatalog.categories_by_slot(items),
       allow_custom_urls: SiteSetting.profile_cosmetics_allow_custom_urls,
       is_staff: current_user.staff?,
       selection: {
@@ -136,11 +138,13 @@ class ProfileCosmeticsController < ::ApplicationController
     slot = params[:slot].to_s
     name = params[:name].to_s.strip
     url = params[:url].to_s.strip
-    category = params[:category].to_s.strip.gsub(/\s+/, " ")
+    category = ProfileCosmeticCatalog.clean_category_name(params[:category])
 
     return render_json_error("Emplacement invalide.", status: 422) unless ProfileCosmeticCatalog::SLOTS.include?(slot)
     return render_json_error("Nom requis.", status: 422) if name.blank?
     return render_json_error("URL invalide.", status: 422) unless ProfileCosmeticCatalog.safe_url?(url)
+
+    ProfileCosmeticCatalog.create_category!(slot, category) if category.present?
 
     items = ProfileCosmeticCatalog.all_items
     new_item = {
@@ -148,7 +152,7 @@ class ProfileCosmeticsController < ::ApplicationController
       "slot" => slot,
       "name" => name.truncate(60),
       "url" => url,
-      "category" => category.truncate(40)
+      "category" => category
     }
 
     items << new_item
@@ -156,11 +160,76 @@ class ProfileCosmeticsController < ::ApplicationController
     render_json_dump(item: new_item)
   end
 
+  def update_item
+    guardian.ensure_is_staff!
+
+    id = params[:id].to_s
+    items = ProfileCosmeticCatalog.all_items
+    item = items.find { |i| i["id"].to_s == id }
+    return render_json_error("Cosmétique introuvable.", status: 404) if item.blank?
+
+    if params.key?(:name)
+      clean_name = params[:name].to_s.strip
+      return render_json_error("Nom requis.", status: 422) if clean_name.blank?
+
+      item["name"] = clean_name.truncate(60)
+    end
+
+    if params.key?(:category)
+      clean_cat = ProfileCosmeticCatalog.clean_category_name(params[:category])
+      ProfileCosmeticCatalog.create_category!(item["slot"], clean_cat) if clean_cat.present?
+      item["category"] = clean_cat
+    end
+
+    ProfileCosmeticCatalog.save_items!(items)
+    render_json_dump(item: item)
+  end
+
   def destroy_item
     guardian.ensure_is_staff!
 
     items = ProfileCosmeticCatalog.all_items.reject { |i| i["id"].to_s == params[:id].to_s }
     ProfileCosmeticCatalog.save_items!(items)
+    render_json_dump(success: true)
+  end
+
+  def create_category
+    guardian.ensure_is_staff!
+
+    slot = params[:slot].to_s
+    name = ProfileCosmeticCatalog.clean_category_name(params[:name])
+
+    return render_json_error("Emplacement invalide.", status: 422) unless ProfileCosmeticCatalog::SLOTS.include?(slot)
+    return render_json_error("Nom de catégorie requis.", status: 422) if name.blank?
+
+    ProfileCosmeticCatalog.create_category!(slot, name)
+    render_json_dump(success: true, name: name)
+  end
+
+  def rename_category
+    guardian.ensure_is_staff!
+
+    slot = params[:slot].to_s
+    old_name = ProfileCosmeticCatalog.clean_category_name(params[:old_name])
+    new_name = ProfileCosmeticCatalog.clean_category_name(params[:new_name])
+
+    return render_json_error("Emplacement invalide.", status: 422) unless ProfileCosmeticCatalog::SLOTS.include?(slot)
+    return render_json_error("Ancien nom et nouveau nom requis.", status: 422) if old_name.blank? || new_name.blank?
+
+    ProfileCosmeticCatalog.rename_category!(slot, old_name, new_name)
+    render_json_dump(success: true, old_name: old_name, new_name: new_name)
+  end
+
+  def destroy_category
+    guardian.ensure_is_staff!
+
+    slot = params[:slot].to_s
+    name = ProfileCosmeticCatalog.clean_category_name(params[:name])
+
+    return render_json_error("Emplacement invalide.", status: 422) unless ProfileCosmeticCatalog::SLOTS.include?(slot)
+    return render_json_error("Nom de catégorie requis.", status: 422) if name.blank?
+
+    ProfileCosmeticCatalog.delete_category!(slot, name)
     render_json_dump(success: true)
   end
 end
