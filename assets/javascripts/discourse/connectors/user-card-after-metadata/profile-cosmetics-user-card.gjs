@@ -37,29 +37,28 @@ function extractPresetKey(val) {
   return /^[a-z0-9-]+$/.test(key) ? key : null;
 }
 
-function updateOverlay(card, cosmetics, user) {
-  let overlay = card.querySelector(":scope > .dpc-card-overlay");
-  const statusText = getStatusText(cosmetics, user);
-  const active = isRecentlyActive(user);
+function removeOverlayElements(card) {
+  card
+    .querySelectorAll(".dpc-card-overlay, .dpc-online-dot, .dpc-status-bubble")
+    .forEach((node) => node.remove());
+}
 
-  if (!statusText && !active) {
-    overlay?.remove();
+function updateOverlay(card, cosmetics, user) {
+  removeOverlayElements(card);
+
+  const avatarBox = card.querySelector(".user-card-avatar");
+  if (!avatarBox) {
     return;
   }
 
-  if (!overlay) {
-    overlay = document.createElement("div");
-    overlay.className = "dpc-card-overlay";
-    card.appendChild(overlay);
-  }
-
-  overlay.innerHTML = "";
+  const statusText = getStatusText(cosmetics, user);
+  const active = isRecentlyActive(user);
 
   if (active) {
     const dot = document.createElement("span");
     dot.className = "dpc-online-dot";
     dot.title = "Actif récemment";
-    overlay.appendChild(dot);
+    avatarBox.appendChild(dot);
   }
 
   if (statusText) {
@@ -69,7 +68,7 @@ function updateOverlay(card, cosmetics, user) {
     text.className = "dpc-status-bubble-text";
     text.textContent = statusText;
     bubble.appendChild(text);
-    overlay.appendChild(bubble);
+    avatarBox.appendChild(bubble);
   }
 }
 
@@ -115,8 +114,8 @@ function applyCosmeticsToCard(card, cosmetics, user) {
     presetAttr: "data-dpc-effect-preset",
   });
 
-  // Bannière : priorité au preset ou à l'URL du plugin, sinon repli sur la bannière Discourse native
-  const rawBanner = cosmetics?.card_banner || user?.card_background_upload_url || null;
+  const rawBanner =
+    cosmetics?.card_banner || user?.card_background_upload_url || null;
   applySlot(card, rawBanner, {
     cssVar: "--dpc-card-banner",
     urlClass: "dpc-has-banner",
@@ -160,7 +159,7 @@ function clearCosmeticsFromCard(card) {
     "--dpc-card-banner",
     "--dpc-card-bg",
   ].forEach((prop) => card.style.removeProperty(prop));
-  card.querySelector(":scope > .dpc-card-overlay")?.remove();
+  removeOverlayElements(card);
 }
 
 export default class ProfileCosmeticsUserCardConnector extends Component {
