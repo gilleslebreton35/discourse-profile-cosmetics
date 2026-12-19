@@ -10,7 +10,7 @@ class ProfileCosmeticsController < ::ApplicationController
     cf = ProfileCosmeticCatalog.raw_fields_for_user(current_user)
 
     render_json_dump(
-      items: ProfileCosmeticCatalog.all_items,
+      items: ProfileCosmeticCatalog.catalog_for_client,
       allow_custom_urls: SiteSetting.profile_cosmetics_allow_custom_urls,
       is_staff: current_user.staff?,
       selection: {
@@ -82,6 +82,11 @@ class ProfileCosmeticsController < ::ApplicationController
 
       if raw.blank?
         current_user.custom_fields.delete(field_key)
+      elsif raw.start_with?("preset:")
+        preset = ProfileCosmeticCatalog.preset_by_id(raw)
+        return render_json_error("Effet intégré introuvable.", status: 404) if preset.blank? || preset["slot"] != slot
+
+        current_user.custom_fields[field_key] = preset["id"]
       elsif raw.start_with?("custom:")
         unless SiteSetting.profile_cosmetics_allow_custom_urls
           return render_json_error("Les fichiers et URLs personnalisés sont désactivés.", status: 403)
