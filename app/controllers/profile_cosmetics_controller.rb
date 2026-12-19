@@ -7,20 +7,10 @@ class ProfileCosmeticsController < ::ApplicationController
   ALLOWED_UPLOAD_EXTENSIONS = %w[gif webp png jpg jpeg].freeze
 
   def catalog
-    metrics = ProfileCosmeticCatalog.user_metrics(current_user)
-    items =
-      ProfileCosmeticCatalog.all_items.map do |item|
-        item.merge(
-          "unlocked" => ProfileCosmeticCatalog.unlocked_for?(item, metrics),
-          "unlock_label" => ProfileCosmeticCatalog.unlock_label(item)
-        )
-      end
-
     cf = ProfileCosmeticCatalog.raw_fields_for_user(current_user)
 
     render_json_dump(
-      items: items,
-      metrics: metrics,
+      items: ProfileCosmeticCatalog.all_items,
       allow_custom_urls: SiteSetting.profile_cosmetics_allow_custom_urls,
       is_staff: current_user.staff?,
       selection: {
@@ -82,7 +72,6 @@ class ProfileCosmeticsController < ::ApplicationController
   end
 
   def update_selection
-    metrics = ProfileCosmeticCatalog.user_metrics(current_user)
     items_by_id = ProfileCosmeticCatalog.all_items.index_by { |i| i["id"].to_s }
 
     ProfileCosmeticCatalog::SLOTS.each do |slot|
@@ -107,10 +96,6 @@ class ProfileCosmeticsController < ::ApplicationController
       else
         item = items_by_id[raw]
         return render_json_error("Cosmétique introuvable.", status: 404) if item.blank? || item["slot"] != slot
-
-        unless ProfileCosmeticCatalog.unlocked_for?(item, metrics)
-          return render_json_error("Ce cosmétique n'est pas encore débloqué.", status: 403)
-        end
 
         current_user.custom_fields[field_key] = item["id"]
       end
@@ -146,13 +131,11 @@ class ProfileCosmeticsController < ::ApplicationController
     slot = params[:slot].to_s
     name = params[:name].to_s.strip
     url = params[:url].to_s.strip
-    unlock_type = params[:unlock_type].to_s
-    threshold = params[:unlock_threshold].to_i
+    category = params[:category].to_s.strip.gsub(/\s+/, " ")
 
     return render_json_error("Emplacement invalide.", status: 422) unless ProfileCosmeticCatalog::SLOTS.include?(slot)
     return render_json_error("Nom requis.", status: 422) if name.blank?
     return render_json_error("URL invalide.", status: 422) unless ProfileCosmeticCatalog.safe_url?(url)
-    return render_json_error("Condition invalide.", status: 422) unless ProfileCosmeticCatalog::UNLOCK_TYPES.include?(unlock_type)
 
     items = ProfileCosmeticCatalog.all_items
     new_item = {
@@ -160,8 +143,7 @@ class ProfileCosmeticsController < ::ApplicationController
       "slot" => slot,
       "name" => name.truncate(60),
       "url" => url,
-      "unlock_type" => unlock_type,
-      "unlock_threshold" => threshold.clamp(0, 10_000)
+      "category" => category.truncate(40)
     }
 
     items << new_item
