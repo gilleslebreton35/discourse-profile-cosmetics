@@ -81,6 +81,7 @@ export default class ProfileCosmeticsPicker extends Component {
   @tracked visibleLimit = PAGE_SIZE;
 
   @tracked items = [];
+  @tracked categoriesBySlot = {};
   @tracked allowCustomUrls = true;
   @tracked isStaff = false;
 
@@ -99,6 +100,19 @@ export default class ProfileCosmeticsPicker extends Component {
   @tracked adminCategory = "";
   @tracked adminUrl = "";
   @tracked addingAdminItem = false;
+
+  // Gestion des catégories (Admin)
+  @tracked showCategoryManager = false;
+  @tracked newCategoryName = "";
+  @tracked busyCategoryAction = false;
+  @tracked editingCategoryOldName = null;
+  @tracked editingCategoryNewName = "";
+
+  // Édition rapide d'un goodie importé (Admin)
+  @tracked editingItemId = null;
+  @tracked editItemName = "";
+  @tracked editItemCategory = "";
+  @tracked savingItemEdit = false;
 
   constructor() {
     super(...arguments);
@@ -251,32 +265,59 @@ export default class ProfileCosmeticsPicker extends Component {
     return this.modalSlotItems;
   }
 
-  get modalCategories() {
+  // Toutes les catégories de la rubrique (y compris les catégories vides créées par le staff)
+  get allSlotCategories() {
+    if (!this.modalSlot) {
+      return [];
+    }
     const map = new Map();
-    let uncategorizedCount = 0;
+    const saved = this.categoriesBySlot[this.modalSlot] || [];
 
-    this.modalSourceItems.forEach((item) => {
-      const cat = (item.category || "").trim();
-      if (cat) {
-        const key = normalizeText(cat);
-        if (!map.has(key)) {
-          map.set(key, { key, label: cat, count: 0 });
-        }
-        map.get(key).count += 1;
-      } else {
-        uncategorizedCount += 1;
+    saved.forEach((cat) => {
+      const label = String(cat || "").trim();
+      const key = normalizeText(label);
+      if (key && !map.has(key)) {
+        map.set(key, { key, label, totalCount: 0, filteredCount: 0 });
       }
     });
 
-    const list = Array.from(map.values()).sort((a, b) =>
+    this.modalSlotItems.forEach((item) => {
+      const label = (item.category || "").trim();
+      const key = normalizeText(label);
+      if (key) {
+        if (!map.has(key)) {
+          map.set(key, { key, label, totalCount: 0, filteredCount: 0 });
+        }
+        map.get(key).totalCount += 1;
+      }
+    });
+
+    this.modalSourceItems.forEach((item) => {
+      const key = normalizeText(item.category);
+      if (key && map.has(key)) {
+        map.get(key).filteredCount += 1;
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) =>
       a.label.localeCompare(b.label, "fr", { sensitivity: "base" })
     );
+  }
 
-    return { list, uncategorizedCount };
+  // Pilules affichées en haut du modal (les catégories vides ne sont visibles que par le staff)
+  get visibleFilterCategories() {
+    return this.allSlotCategories.filter(
+      (cat) => cat.filteredCount > 0 || this.isStaff
+    );
+  }
+
+  get uncategorizedCount() {
+    return this.modalSourceItems.filter((item) => !normalizeText(item.category))
+      .length;
   }
 
   get hasModalCategories() {
-    return this.modalCategories.list.length > 0;
+    return this.visibleFilterCategories.length > 0;
   }
 
   get filteredModalItems() {
@@ -297,9 +338,7 @@ export default class ProfileCosmeticsPicker extends Component {
       }
 
       if (q) {
-        return (
-          normalizeText(item.name).includes(q) || catNorm.includes(q)
-        );
+        return normalizeText(item.name).includes(q) || catNorm.includes(q);
       }
 
       return true;
@@ -328,6 +367,7 @@ export default class ProfileCosmeticsPicker extends Component {
     try {
       const data = await ajax("/profile-cosmetics/catalog.json");
       this.items = data.items || [];
+      this.categoriesBySlot = data.categories || {};
       this.allowCustomUrls = Boolean(data.allow_custom_urls);
       this.isStaff = Boolean(data.is_staff);
       this.selection = {
@@ -375,6 +415,12 @@ export default class ProfileCosmeticsPicker extends Component {
     this.sourceFilter = "all";
     this.modalSearch = "";
     this.visibleLimit = PAGE_SIZE;
+    this.adminCategory = "";
+    this.editingCategoryOldName = null;
+    this.editingCategoryNewName = "";
+    this.newCategoryName = "";
+    this.editingItemId = null;
+
     const current = this.selection[slotKey] || "";
     this.customUrlInput = current.startsWith("custom:")
       ? current.slice("custom:".length)
@@ -384,6 +430,8 @@ export default class ProfileCosmeticsPicker extends Component {
   @action
   closeLibraryModal() {
     this.modalSlot = null;
+    this.editingCategoryOldName = null;
+    this.editingItemId = null;
   }
 
   @action
@@ -584,6 +632,50 @@ export default class ProfileCosmeticsPicker extends Component {
   }
 
   @action
+  startEditItem(item, event) {
+    event.stopPropagation();
+    this.editingItemId = item.id;
+    this.editItemName = item.name || "";
+    this.editItemCategory = item.category || "";
+  }
+
+  @action
+  cancelEditItem() {
+    this.editingItemId = null;
+    this.editItemName = "";
+    this.editItemCategory = "";
+  }
+
+  @action
+  async saveEditItem() {
+    if (!this.editingItemId || this.savingItemEdit) {
+      return;
+    }
+    const name = this.editItemName.trim();
+    if (!name) {
+      window.alert("Le nom ne peut pas être vide.");
+      return;
+    }
+
+    this.savingItemEdit = true;
+    try {
+      await ajax(`/profile-cosmetics/admin/items/${this.editingItemId}.json`, {
+        type: "PUT",
+        data: {
+          name,
+          category: this.editItemCategory.trim(),
+        },
+      });
+      this.cancelEditItem();
+      await this._loadCatalog();
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.savingItemEdit = false;
+    }
+  }
+
+  @action
   async deleteAdminItem(itemId, event) {
     event.stopPropagation();
     if (!window.confirm("Supprimer ce cosmétique de la bibliothèque ?")) {
@@ -593,9 +685,133 @@ export default class ProfileCosmeticsPicker extends Component {
       await ajax(`/profile-cosmetics/admin/items/${itemId}.json`, {
         type: "DELETE",
       });
+      if (this.editingItemId === itemId) {
+        this.cancelEditItem();
+      }
       await this._loadCatalog();
     } catch (e) {
       popupAjaxError(e);
+    }
+  }
+
+  // --- GESTION DES CATÉGORIES (ADMIN) ---
+  @action
+  toggleCategoryManager() {
+    this.showCategoryManager = !this.showCategoryManager;
+    this.editingCategoryOldName = null;
+  }
+
+  @action
+  async createCategory() {
+    if (!this.modalSlot || this.busyCategoryAction) {
+      return;
+    }
+    const name = this.newCategoryName.trim();
+    if (!name) {
+      return;
+    }
+
+    this.busyCategoryAction = true;
+    try {
+      await ajax("/profile-cosmetics/admin/categories.json", {
+        type: "POST",
+        data: { slot: this.modalSlot, name },
+      });
+      this.newCategoryName = "";
+      this.adminCategory = name;
+      await this._loadCatalog();
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.busyCategoryAction = false;
+    }
+  }
+
+  @action
+  startRenameCategory(label) {
+    this.editingCategoryOldName = label;
+    this.editingCategoryNewName = label;
+  }
+
+  @action
+  cancelRenameCategory() {
+    this.editingCategoryOldName = null;
+    this.editingCategoryNewName = "";
+  }
+
+  @action
+  async confirmRenameCategory() {
+    if (
+      !this.modalSlot ||
+      !this.editingCategoryOldName ||
+      this.busyCategoryAction
+    ) {
+      return;
+    }
+    const oldName = this.editingCategoryOldName;
+    const newName = this.editingCategoryNewName.trim();
+    if (!newName) {
+      window.alert("Indiquez un nouveau nom de catégorie.");
+      return;
+    }
+
+    this.busyCategoryAction = true;
+    try {
+      await ajax("/profile-cosmetics/admin/categories.json", {
+        type: "PUT",
+        data: {
+          slot: this.modalSlot,
+          old_name: oldName,
+          new_name: newName,
+        },
+      });
+      if (this.selectedCategory === normalizeText(oldName)) {
+        this.selectedCategory = normalizeText(newName);
+      }
+      if (normalizeText(this.adminCategory) === normalizeText(oldName)) {
+        this.adminCategory = newName;
+      }
+      this.cancelRenameCategory();
+      await this._loadCatalog();
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.busyCategoryAction = false;
+    }
+  }
+
+  @action
+  async deleteCategory(label) {
+    if (!this.modalSlot || this.busyCategoryAction) {
+      return;
+    }
+    const ok = window.confirm(
+      `Supprimer la catégorie « ${label} » ? Les goodies qu'elle contient ne seront pas supprimés et passeront dans « Autres ».`
+    );
+    if (!ok) {
+      return;
+    }
+
+    this.busyCategoryAction = true;
+    try {
+      const qs = `slot=${encodeURIComponent(this.modalSlot)}&name=${encodeURIComponent(label)}`;
+      await ajax(`/profile-cosmetics/admin/categories.json?${qs}`, {
+        type: "DELETE",
+      });
+      if (this.selectedCategory === normalizeText(label)) {
+        this.selectedCategory = "all";
+      }
+      if (normalizeText(this.adminCategory) === normalizeText(label)) {
+        this.adminCategory = "";
+      }
+      if (this.editingCategoryOldName === label) {
+        this.cancelRenameCategory();
+      }
+      await this._loadCatalog();
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.busyCategoryAction = false;
     }
   }
 
@@ -872,23 +1088,23 @@ export default class ProfileCosmeticsPicker extends Component {
                     Toutes ({{this.modalSourceItems.length}})
                   </button>
 
-                  {{#each this.modalCategories.list key="key" as |cat|}}
+                  {{#each this.visibleFilterCategories key="key" as |cat|}}
                     <button
                       type="button"
                       class="dpc-cat-pill {{if (eq this.selectedCategory cat.key) 'is-active'}}"
                       {{on "click" (fn this.setCategoryFilter cat.key)}}
                     >
-                      {{cat.label}} ({{cat.count}})
+                      {{cat.label}} ({{cat.filteredCount}})
                     </button>
                   {{/each}}
 
-                  {{#if (gt this.modalCategories.uncategorizedCount 0)}}
+                  {{#if (gt this.uncategorizedCount 0)}}
                     <button
                       type="button"
                       class="dpc-cat-pill {{if (eq this.selectedCategory '__none__') 'is-active'}}"
                       {{on "click" (fn this.setCategoryFilter "__none__")}}
                     >
-                      Autres ({{this.modalCategories.uncategorizedCount}})
+                      Autres ({{this.uncategorizedCount}})
                     </button>
                   {{/if}}
                 </div>
@@ -944,6 +1160,14 @@ export default class ProfileCosmeticsPicker extends Component {
                       {{#unless item.is_preset}}
                         <button
                           type="button"
+                          class="dpc-item-edit"
+                          title="Renommer ou changer de catégorie"
+                          {{on "click" (fn this.startEditItem item)}}
+                        >
+                          ✎
+                        </button>
+                        <button
+                          type="button"
                           class="dpc-item-delete"
                           title="Supprimer de la bibliothèque"
                           {{on "click" (fn this.deleteAdminItem item.id)}}
@@ -970,9 +1194,57 @@ export default class ProfileCosmeticsPicker extends Component {
 
               {{#if (eq this.filteredModalItems.length 0)}}
                 <p class="dpc-modal-empty">
-                  Aucun cosmétique ne correspond à cette recherche.
+                  Aucun cosmétique dans cette catégorie.
                 </p>
               {{/if}}
+            {{/if}}
+
+            {{! ÉDITION RAPIDE D'UN GOODIE IMPORTÉ (ADMIN) }}
+            {{#if this.editingItemId}}
+              <div class="dpc-modal-section dpc-edit-item-box">
+                <h4>✏️ Modifier ce cosmétique</h4>
+                <div class="dpc-admin-fields">
+                  <input
+                    type="text"
+                    class="dpc-input"
+                    placeholder="Nom du cosmétique"
+                    value={{this.editItemName}}
+                    {{on "input" (fn this.updateAdminField "editItemName")}}
+                  />
+                  <select
+                    class="dpc-input"
+                    value={{this.editItemCategory}}
+                    {{on "change" (fn this.updateAdminField "editItemCategory")}}
+                  >
+                    <option value="" selected={{eq this.editItemCategory ""}}>
+                      — Sans catégorie (Autres) —
+                    </option>
+                    {{#each this.allSlotCategories key="key" as |cat|}}
+                      <option
+                        value={{cat.label}}
+                        selected={{eq this.editItemCategory cat.label}}
+                      >
+                        {{cat.label}}
+                      </option>
+                    {{/each}}
+                  </select>
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    disabled={{this.savingItemEdit}}
+                    {{on "click" this.saveEditItem}}
+                  >
+                    💾 Enregistrer
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-default"
+                    {{on "click" this.cancelEditItem}}
+                  >
+                    Annuler
+                  </button>
+                </div>
+              </div>
             {{/if}}
 
             {{! IMPORT PERSONNEL OU URL LIBRE }}
@@ -1014,31 +1286,131 @@ export default class ProfileCosmeticsPicker extends Component {
               </div>
             {{/if}}
 
-            {{! AJOUT ADMIN DANS CETTE BIBLIOTHÈQUE }}
+            {{! ZONE ADMIN : GESTION DES CATÉGORIES + AJOUT DE GOODIE }}
             {{#if this.isStaff}}
               <div class="dpc-modal-section dpc-admin-section">
-                <h4>🛠️ Admin : ajouter à cette bibliothèque</h4>
+                <div class="dpc-admin-header-row">
+                  <h4>🛠️ Admin : bibliothèque « {{this.activeSlotMeta.label}} »</h4>
+                  <button
+                    type="button"
+                    class="btn btn-default btn-small"
+                    {{on "click" this.toggleCategoryManager}}
+                  >
+                    🗂️ Gérer les catégories ({{this.allSlotCategories.length}})
+                  </button>
+                </div>
+
+                {{#if this.showCategoryManager}}
+                  <div class="dpc-cat-manager">
+                    <div class="dpc-cat-create-row">
+                      <input
+                        type="text"
+                        maxlength="40"
+                        class="dpc-input"
+                        placeholder="Nouvelle catégorie (ex : Pirate, Anime, Médiéval...)"
+                        value={{this.newCategoryName}}
+                        {{on "input" (fn this.updateAdminField "newCategoryName")}}
+                      />
+                      <button
+                        type="button"
+                        class="btn btn-primary"
+                        disabled={{this.busyCategoryAction}}
+                        {{on "click" this.createCategory}}
+                      >
+                        + Créer catégorie
+                      </button>
+                    </div>
+
+                    {{#if (gt this.allSlotCategories.length 0)}}
+                      <ul class="dpc-cat-manager-list">
+                        {{#each this.allSlotCategories key="key" as |cat|}}
+                          <li class="dpc-cat-manager-row">
+                            {{#if (eq this.editingCategoryOldName cat.label)}}
+                              <input
+                                type="text"
+                                maxlength="40"
+                                class="dpc-input dpc-cat-rename-input"
+                                value={{this.editingCategoryNewName}}
+                                {{on "input" (fn this.updateAdminField "editingCategoryNewName")}}
+                              />
+                              <button
+                                type="button"
+                                class="btn btn-primary btn-small"
+                                disabled={{this.busyCategoryAction}}
+                                {{on "click" this.confirmRenameCategory}}
+                              >
+                                ✓
+                              </button>
+                              <button
+                                type="button"
+                                class="btn btn-default btn-small"
+                                {{on "click" this.cancelRenameCategory}}
+                              >
+                                ✕
+                              </button>
+                            {{else}}
+                              <span class="dpc-cat-manager-name">
+                                <strong>{{cat.label}}</strong>
+                                <span class="dpc-cat-manager-count">
+                                  ({{cat.totalCount}})
+                                </span>
+                              </span>
+                              <div class="dpc-cat-manager-actions">
+                                <button
+                                  type="button"
+                                  class="btn btn-default btn-small"
+                                  disabled={{this.busyCategoryAction}}
+                                  {{on "click" (fn this.startRenameCategory cat.label)}}
+                                >
+                                  ✏️ Renommer
+                                </button>
+                                <button
+                                  type="button"
+                                  class="btn btn-danger btn-small"
+                                  title="Supprimer la catégorie"
+                                  disabled={{this.busyCategoryAction}}
+                                  {{on "click" (fn this.deleteCategory cat.label)}}
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            {{/if}}
+                          </li>
+                        {{/each}}
+                      </ul>
+                    {{else}}
+                      <p class="dpc-upload-hint">
+                        Aucune catégorie créée pour cette rubrique.
+                      </p>
+                    {{/if}}
+                  </div>
+                {{/if}}
+
                 <div class="dpc-admin-fields">
                   <input
                     type="text"
                     class="dpc-input"
-                    placeholder="Nom (ex : Anneau de feu)"
+                    placeholder="Nom du cosmétique (ex : Anneau pirate)"
                     value={{this.adminName}}
                     {{on "input" (fn this.updateAdminField "adminName")}}
                   />
-                  <input
-                    type="text"
+                  <select
                     class="dpc-input"
-                    list="dpc-admin-categories"
-                    placeholder="Catégorie (ex : Feu, Néon, Or, Pirate)"
                     value={{this.adminCategory}}
-                    {{on "input" (fn this.updateAdminField "adminCategory")}}
-                  />
-                  <datalist id="dpc-admin-categories">
-                    {{#each this.modalCategories.list key="key" as |cat|}}
-                      <option value={{cat.label}}></option>
+                    {{on "change" (fn this.updateAdminField "adminCategory")}}
+                  >
+                    <option value="" selected={{eq this.adminCategory ""}}>
+                      — Catégorie (optionnel) —
+                    </option>
+                    {{#each this.allSlotCategories key="key" as |cat|}}
+                      <option
+                        value={{cat.label}}
+                        selected={{eq this.adminCategory cat.label}}
+                      >
+                        {{cat.label}}
+                      </option>
                     {{/each}}
-                  </datalist>
+                  </select>
                 </div>
 
                 <div class="dpc-admin-fields">
