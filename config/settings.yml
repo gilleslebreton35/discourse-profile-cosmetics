@@ -13,3 +13,6 @@ plugins:
     min: 64
     max: 10240
     client: true
+  profile_cosmetics_auto_convert_gif_to_webp:
+    default: true
+    client: true
