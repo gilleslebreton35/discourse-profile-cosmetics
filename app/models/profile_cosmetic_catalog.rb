@@ -6,6 +6,10 @@ class ProfileCosmeticCatalog
   STORE_CATEGORIES_KEY = "catalog_categories_v1"
   STORE_PRESET_CATS_KEY = "preset_categories_v1"
 
+  CATALOG_ITEMS_CACHE_KEY = "dpc:all_items_v1"
+  CATALOG_VERSION_CACHE_KEY = "dpc:catalog_ver_v1"
+  EMPTY_CACHE_MARKER = "__dpc_empty__"
+
   SLOTS = %w[avatar_frame name_plate card_effect card_banner].freeze
   EXTRA_KEYS = %w[dpc_card_color dpc_status_text].freeze
   FIELD_KEYS = (SLOTS.map { |slot| "dpc_#{slot}" } + EXTRA_KEYS).freeze
@@ -44,6 +48,28 @@ class ProfileCosmeticCatalog
     BUILTIN_PRESETS_BY_ID[id.to_s]
   end
 
+  def self.catalog_version
+    Discourse.cache.fetch(CATALOG_VERSION_CACHE_KEY, expires_in: 1.day) { "1" }.to_s
+  end
+
+  def self.bump_catalog_version!
+    Discourse.cache.delete(CATALOG_ITEMS_CACHE_KEY)
+    Discourse.cache.write(CATALOG_VERSION_CACHE_KEY, SecureRandom.hex(6), expires_in: 1.day)
+  end
+
+  def self.user_cache_key(user_id)
+    allow_custom = SiteSetting.profile_cosmetics_allow_custom_urls ? "1" : "0"
+    "dpc:u:#{catalog_version}:#{allow_custom}:#{user_id}"
+  end
+
+  def self.clear_user_cache!(user_id)
+    return if user_id.blank?
+
+    ver = catalog_version
+    Discourse.cache.delete("dpc:u:#{ver}:1:#{user_id}")
+    Discourse.cache.delete("dpc:u:#{ver}:0:#{user_id}")
+  end
+
   def self.clean_category_name(name)
     name.to_s.strip.gsub(/\s+/, " ").truncate(40)
   end
@@ -55,7 +81,20 @@ class ProfileCosmeticCatalog
       .downcase
   end
 
-  def self.all_items
+  def self.all_items(fresh: false)
+    list =
+      if fresh
+        read_items_from_store
+      else
+        Discourse.cache.fetch(CATALOG_ITEMS_CACHE_KEY, expires_in: 15.minutes) do
+          read_items_from_store
+        end
+      end
+
+    list.map(&:dup)
+  end
+
+  def self.read_items_from_store
     raw = PluginStore.get(PLUGIN_NAME, STORE_KEY)
     return [] unless raw.is_a?(Array)
 
@@ -149,7 +188,6 @@ class ProfileCosmeticCatalog
     new_key = normalize_category_key(clean_new)
     return false if old_key.blank? || new_key.blank?
 
-    # 1. Met à jour la liste des catégories enregistrées
     saved = stored_categories
     saved[slot] = saved[slot].reject do |c|
       k = normalize_category_key(c)
@@ -158,8 +196,7 @@ class ProfileCosmeticCatalog
     saved[slot] << clean_new
     save_stored_categories!(saved)
 
-    # 2. Met à jour tous les goodies importés de cette rubrique
-    items = all_items
+    items = all_items(fresh: true)
     changed_items = false
     items.each do |item|
       next unless item["slot"] == slot
@@ -170,7 +207,6 @@ class ProfileCosmeticCatalog
     end
     save_items!(items) if changed_items
 
-    # 3. Met à jour les presets CSS intégrés qui portaient cette catégorie
     overrides = preset_category_overrides
     changed_presets = false
     BUILTIN_PRESETS.each do |preset|
@@ -191,13 +227,11 @@ class ProfileCosmeticCatalog
     target_key = normalize_category_key(name)
     return false if target_key.blank?
 
-    # 1. Retire de la liste des catégories enregistrées
     saved = stored_categories
     saved[slot] = saved[slot].reject { |c| normalize_category_key(c) == target_key }
     save_stored_categories!(saved)
 
-    # 2. Passe les goodies importés en "Autres" (catégorie vide)
-    items = all_items
+    items = all_items(fresh: true)
     changed_items = false
     items.each do |item|
       next unless item["slot"] == slot
@@ -208,7 +242,6 @@ class ProfileCosmeticCatalog
     end
     save_items!(items) if changed_items
 
-    # 3. Passe les presets CSS concernés en "Autres"
     overrides = preset_category_overrides
     changed_presets = false
     BUILTIN_PRESETS.each do |preset|
@@ -228,6 +261,7 @@ class ProfileCosmeticCatalog
   def self.save_items!(items)
     cleaned = items.reject { |i| i["is_preset"] }
     PluginStore.set(PLUGIN_NAME, STORE_KEY, cleaned)
+    bump_catalog_version!
   end
 
   def self.safe_url?(url)
@@ -260,8 +294,17 @@ class ProfileCosmeticCatalog
   end
 
   def self.resolved_for_user(user)
-    return nil if user.blank?
+    return nil if user.blank? || user.id.blank?
 
+    cached =
+      Discourse.cache.fetch(user_cache_key(user.id), expires_in: 15.minutes) do
+        compute_resolved_for_user(user) || EMPTY_CACHE_MARKER
+      end
+
+    cached == EMPTY_CACHE_MARKER ? nil : cached
+  end
+
+  def self.compute_resolved_for_user(user)
     cf = raw_fields_for_user(user)
     return nil if cf.values.all?(&:blank?)
 
