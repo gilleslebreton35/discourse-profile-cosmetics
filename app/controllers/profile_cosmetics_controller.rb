@@ -1,10 +1,19 @@
 # frozen_string_literal: true
 
+require "open3"
+
 class ProfileCosmeticsController < ::ApplicationController
   requires_plugin ProfileCosmeticCatalog::PLUGIN_NAME
   before_action :ensure_logged_in
 
   ALLOWED_UPLOAD_EXTENSIONS = %w[gif webp png jpg jpeg].freeze
+
+  SLOT_MAX_DIMENSIONS = {
+    "avatar_frame" => [256, 256],
+    "name_plate" => [320, 80],
+    "card_banner" => [520, 220],
+    "card_effect" => [360, 480]
+  }.freeze
 
   def catalog
     cf = ProfileCosmeticCatalog.raw_fields_for_user(current_user)
@@ -45,19 +54,82 @@ class ProfileCosmeticsController < ::ApplicationController
     end
 
     max_kb = SiteSetting.profile_cosmetics_max_upload_kb.to_i.clamp(64, 10_240)
-    if file.size.to_i > max_kb * 1024
+    max_bytes = max_kb * 1024
+    raw_gif_max_kb = [max_kb * 4, 10_240].min
+    original_size = file.size.to_i
+    auto_convert = ext == "gif" && SiteSetting.profile_cosmetics_auto_convert_gif_to_webp
+
+    if auto_convert
+      if original_size > raw_gif_max_kb * 1024
+        return render_json_error(
+          "GIF trop lourd avant optimisation (maximum #{raw_gif_max_kb} Ko).",
+          status: 422
+        )
+      end
+    elsif original_size > max_bytes
       return render_json_error(
         "Fichier trop lourd (maximum #{max_kb} Ko).",
         status: 422
       )
     end
 
-    upload =
-      ::UploadCreator.new(
-        file.tempfile,
-        file.original_filename,
-        type: "composer"
-      ).create_for(current_user.id)
+    converted = false
+    converted_path = nil
+    final_size = original_size
+    upload = nil
+
+    begin
+      if auto_convert
+        converted_path = convert_gif_to_webp(file.tempfile.path, params[:slot])
+        if converted_path && File.exist?(converted_path)
+          webp_size = File.size(converted_path)
+          if webp_size > 0 && webp_size < original_size
+            if webp_size > max_bytes
+              return render_json_error(
+                "Fichier encore trop lourd après conversion WebP (#{(webp_size / 1024.0).round} Ko, maximum #{max_kb} Ko).",
+                status: 422
+              )
+            end
+
+            base_name = File.basename(file.original_filename.to_s, ".*")
+            webp_filename = "#{base_name.presence || 'cosmetic'}.webp"
+
+            File.open(converted_path, "rb") do |webp_io|
+              candidate =
+                ::UploadCreator.new(
+                  webp_io,
+                  webp_filename,
+                  type: "composer"
+                ).create_for(current_user.id)
+
+              if candidate.persisted? && candidate.errors.blank?
+                upload = candidate
+                converted = true
+                final_size = webp_size
+              end
+            end
+          end
+        end
+      end
+
+      if upload.nil?
+        if original_size > max_bytes
+          return render_json_error(
+            "Fichier trop lourd (maximum #{max_kb} Ko).",
+            status: 422
+          )
+        end
+
+        upload =
+          ::UploadCreator.new(
+            file.tempfile,
+            file.original_filename,
+            type: "composer"
+          ).create_for(current_user.id)
+      end
+    ensure
+      File.delete(converted_path) if converted_path && File.exist?(converted_path)
+    end
 
     if upload.errors.present? || !upload.persisted?
       return render_json_error(
@@ -70,7 +142,13 @@ class ProfileCosmeticsController < ::ApplicationController
       ::UploadReference.ensure_exist!(upload_ids: [upload.id], target: current_user)
     end
 
-    render_json_dump(url: upload.url, id: upload.id)
+    render_json_dump(
+      url: upload.url,
+      id: upload.id,
+      converted: converted,
+      original_kb: (original_size / 1024.0).round,
+      final_kb: (final_size / 1024.0).round
+    )
   end
 
   def update_selection
@@ -129,6 +207,7 @@ class ProfileCosmeticsController < ::ApplicationController
     end
 
     current_user.save_custom_fields(true)
+    ProfileCosmeticCatalog.clear_user_cache!(current_user.id)
     render_json_dump(success: true, resolved: ProfileCosmeticCatalog.resolved_for_user(current_user))
   end
 
@@ -146,7 +225,7 @@ class ProfileCosmeticsController < ::ApplicationController
 
     ProfileCosmeticCatalog.create_category!(slot, category) if category.present?
 
-    items = ProfileCosmeticCatalog.all_items
+    items = ProfileCosmeticCatalog.all_items(fresh: true)
     new_item = {
       "id" => SecureRandom.hex(6),
       "slot" => slot,
@@ -164,7 +243,7 @@ class ProfileCosmeticsController < ::ApplicationController
     guardian.ensure_is_staff!
 
     id = params[:id].to_s
-    items = ProfileCosmeticCatalog.all_items
+    items = ProfileCosmeticCatalog.all_items(fresh: true)
     item = items.find { |i| i["id"].to_s == id }
     return render_json_error("Cosmétique introuvable.", status: 404) if item.blank?
 
@@ -188,7 +267,7 @@ class ProfileCosmeticsController < ::ApplicationController
   def destroy_item
     guardian.ensure_is_staff!
 
-    items = ProfileCosmeticCatalog.all_items.reject { |i| i["id"].to_s == params[:id].to_s }
+    items = ProfileCosmeticCatalog.all_items(fresh: true).reject { |i| i["id"].to_s == params[:id].to_s }
     ProfileCosmeticCatalog.save_items!(items)
     render_json_dump(success: true)
   end
@@ -231,5 +310,91 @@ class ProfileCosmeticsController < ::ApplicationController
 
     ProfileCosmeticCatalog.delete_category!(slot, name)
     render_json_dump(success: true)
+  end
+
+  private
+
+  def convert_gif_to_webp(input_path, slot)
+    max_w, max_h = SLOT_MAX_DIMENSIONS.fetch(slot.to_s, [520, 520])
+    output_path = File.join(Dir.tmpdir, "dpc_#{SecureRandom.hex(10)}.webp")
+
+    if (vips_bin = find_executable("vips"))
+      ok =
+        run_with_timeout(
+          vips_bin,
+          "thumbnail",
+          "#{input_path}[n=-1]",
+          "#{output_path}[Q=78,strip]",
+          max_w.to_s,
+          "--height",
+          max_h.to_s,
+          "--size",
+          "down"
+        )
+      return output_path if ok && File.exist?(output_path) && File.size(output_path) > 0
+    end
+
+    if (im_bin = find_executable("magick") || find_executable("convert"))
+      ok =
+        run_with_timeout(
+          im_bin,
+          "-limit", "memory", "256MiB",
+          "-limit", "map", "512MiB",
+          "-limit", "time", "20",
+          "gif:#{input_path}",
+          "-coalesce",
+          "-resize", "#{max_w}x#{max_h}>",
+          "-strip",
+          "-quality", "78",
+          "-define", "webp:method=4",
+          "webp:#{output_path}"
+        )
+      return output_path if ok && File.exist?(output_path) && File.size(output_path) > 0
+    end
+
+    if (g2w_bin = find_executable("gif2webp"))
+      ok =
+        run_with_timeout(
+          g2w_bin,
+          "-q", "78",
+          "-m", "4",
+          "-mixed",
+          input_path,
+          "-o",
+          output_path
+        )
+      return output_path if ok && File.exist?(output_path) && File.size(output_path) > 0
+    end
+
+    File.delete(output_path) if File.exist?(output_path)
+    nil
+  end
+
+  def find_executable(name)
+    ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).each do |dir|
+      path = File.join(dir, name)
+      return path if File.executable?(path) && !File.directory?(path)
+    end
+    nil
+  end
+
+  def run_with_timeout(*cmd)
+    full_cmd =
+      if (timeout_bin = find_executable("timeout"))
+        [timeout_bin, "25", *cmd]
+      else
+        cmd
+      end
+
+    _stdout, stderr, status = Open3.capture3(*full_cmd)
+    unless status.success?
+      Rails.logger.warn(
+        "[discourse-profile-cosmetics] Échec conversion (#{cmd.first}): #{stderr.to_s.truncate(200)}"
+      )
+    end
+    status.success?
+  rescue => e
+    Rails.logger.warn("[discourse-profile-cosmetics] Erreur conversion (#{cmd.first}): #{e.message}")
+    false
   end
 end
