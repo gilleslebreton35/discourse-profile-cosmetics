@@ -72,6 +72,7 @@ export default class ProfileCosmeticsPicker extends Component {
   @tracked hasUnsavedChanges = false;
   @tracked uploadingCustom = false;
   @tracked uploadingAdmin = false;
+  @tracked uploadFeedback = "";
 
   // État du modal bibliothèque
   @tracked modalSlot = null;
@@ -152,6 +153,12 @@ export default class ProfileCosmeticsPicker extends Component {
 
   get maxUploadKb() {
     return this.siteSettings?.profile_cosmetics_max_upload_kb || 2048;
+  }
+
+  get autoConvertGif() {
+    return (
+      this.siteSettings?.profile_cosmetics_auto_convert_gif_to_webp !== false
+    );
   }
 
   get colorPresets() {
@@ -362,7 +369,7 @@ export default class ProfileCosmeticsPicker extends Component {
     return this.currentUser?.name || this.currentUser?.username || "";
   }
 
-  async _loadCatalog() {
+  async _loadCatalog({ preserveSelection = false } = {}) {
     this.loading = true;
     try {
       const data = await ajax("/profile-cosmetics/catalog.json");
@@ -370,15 +377,17 @@ export default class ProfileCosmeticsPicker extends Component {
       this.categoriesBySlot = data.categories || {};
       this.allowCustomUrls = Boolean(data.allow_custom_urls);
       this.isStaff = Boolean(data.is_staff);
-      this.selection = {
-        card_banner: data.selection?.card_banner || "",
-        avatar_frame: data.selection?.avatar_frame || "",
-        name_plate: data.selection?.name_plate || "",
-        card_effect: data.selection?.card_effect || "",
-        card_color: data.selection?.card_color || "#0a1d17",
-        status_text: data.selection?.status_text || "",
-      };
-      this.hasUnsavedChanges = false;
+      if (!preserveSelection) {
+        this.selection = {
+          card_banner: data.selection?.card_banner || "",
+          avatar_frame: data.selection?.avatar_frame || "",
+          name_plate: data.selection?.name_plate || "",
+          card_effect: data.selection?.card_effect || "",
+          card_color: data.selection?.card_color || "#0a1d17",
+          status_text: data.selection?.status_text || "",
+        };
+        this.hasUnsavedChanges = false;
+      }
     } catch (e) {
       popupAjaxError(e);
     } finally {
@@ -387,16 +396,26 @@ export default class ProfileCosmeticsPicker extends Component {
   }
 
   async _uploadFile(file) {
-    const maxBytes = this.maxUploadKb * 1024;
-    if (file.size > maxBytes) {
+    const isGif = /\.gif$/i.test(file.name) || file.type === "image/gif";
+    const allowedKb =
+      isGif && this.autoConvertGif
+        ? Math.min(this.maxUploadKb * 4, 10240)
+        : this.maxUploadKb;
+
+    if (file.size > allowedKb * 1024) {
       window.alert(
-        `Fichier trop lourd (${Math.round(file.size / 1024)} Ko). Maximum autorisé : ${this.maxUploadKb} Ko.`
+        `Fichier trop lourd (${Math.round(file.size / 1024)} Ko). Maximum autorisé : ${allowedKb} Ko.`
       );
       return null;
     }
 
+    this.uploadFeedback = "";
+
     const formData = new FormData();
     formData.append("file", file);
+    if (this.modalSlot) {
+      formData.append("slot", this.modalSlot);
+    }
 
     const res = await ajax("/profile-cosmetics/upload.json", {
       type: "POST",
@@ -404,6 +423,10 @@ export default class ProfileCosmeticsPicker extends Component {
       processData: false,
       contentType: false,
     });
+
+    if (res?.converted) {
+      this.uploadFeedback = `⚡ GIF optimisé en WebP animé : ${res.original_kb} Ko → ${res.final_kb} Ko`;
+    }
 
     return res?.url || null;
   }
@@ -420,6 +443,7 @@ export default class ProfileCosmeticsPicker extends Component {
     this.editingCategoryNewName = "";
     this.newCategoryName = "";
     this.editingItemId = null;
+    this.uploadFeedback = "";
 
     const current = this.selection[slotKey] || "";
     this.customUrlInput = current.startsWith("custom:")
@@ -623,7 +647,8 @@ export default class ProfileCosmeticsPicker extends Component {
       });
       this.adminName = "";
       this.adminUrl = "";
-      await this._loadCatalog();
+      this.uploadFeedback = "";
+      await this._loadCatalog({ preserveSelection: true });
     } catch (e) {
       popupAjaxError(e);
     } finally {
@@ -667,7 +692,7 @@ export default class ProfileCosmeticsPicker extends Component {
         },
       });
       this.cancelEditItem();
-      await this._loadCatalog();
+      await this._loadCatalog({ preserveSelection: true });
     } catch (e) {
       popupAjaxError(e);
     } finally {
@@ -688,7 +713,7 @@ export default class ProfileCosmeticsPicker extends Component {
       if (this.editingItemId === itemId) {
         this.cancelEditItem();
       }
-      await this._loadCatalog();
+      await this._loadCatalog({ preserveSelection: true });
     } catch (e) {
       popupAjaxError(e);
     }
@@ -719,7 +744,7 @@ export default class ProfileCosmeticsPicker extends Component {
       });
       this.newCategoryName = "";
       this.adminCategory = name;
-      await this._loadCatalog();
+      await this._loadCatalog({ preserveSelection: true });
     } catch (e) {
       popupAjaxError(e);
     } finally {
@@ -772,7 +797,7 @@ export default class ProfileCosmeticsPicker extends Component {
         this.adminCategory = newName;
       }
       this.cancelRenameCategory();
-      await this._loadCatalog();
+      await this._loadCatalog({ preserveSelection: true });
     } catch (e) {
       popupAjaxError(e);
     } finally {
@@ -807,7 +832,7 @@ export default class ProfileCosmeticsPicker extends Component {
       if (this.editingCategoryOldName === label) {
         this.cancelRenameCategory();
       }
-      await this._loadCatalog();
+      await this._loadCatalog({ preserveSelection: true });
     } catch (e) {
       popupAjaxError(e);
     } finally {
@@ -846,6 +871,10 @@ export default class ProfileCosmeticsPicker extends Component {
           <p class="dpc-saved-notice">
             ✓ Effets enregistrés ! Rechargez le forum (Ctrl + F5) pour les voir sur votre carte.
           </p>
+        {{/if}}
+
+        {{#if this.uploadFeedback}}
+          <p class="dpc-upload-feedback">{{this.uploadFeedback}}</p>
         {{/if}}
 
         <div class="dpc-layout">
@@ -1281,7 +1310,7 @@ export default class ProfileCosmeticsPicker extends Component {
                   </button>
                 </div>
                 <p class="dpc-upload-hint">
-                  GIF, WebP animé, PNG ou JPG (max {{this.maxUploadKb}} Ko).
+                  GIF (converti automatiquement en WebP animé), WebP, PNG ou JPG (max {{this.maxUploadKb}} Ko).
                 </p>
               </div>
             {{/if}}
@@ -1384,6 +1413,10 @@ export default class ProfileCosmeticsPicker extends Component {
                       </p>
                     {{/if}}
                   </div>
+                {{/if}}
+
+                {{#if this.uploadFeedback}}
+                  <p class="dpc-upload-feedback">{{this.uploadFeedback}}</p>
                 {{/if}}
 
                 <div class="dpc-admin-fields">
