@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "open3"
-
 class ProfileCosmeticsController < ::ApplicationController
   requires_plugin ProfileCosmeticCatalog::PLUGIN_NAME
   before_action :ensure_logged_in
@@ -80,6 +78,7 @@ class ProfileCosmeticsController < ::ApplicationController
 
     begin
       if auto_convert
+        file.tempfile.flush if file.tempfile.respond_to?(:flush)
         converted_path = convert_gif_to_webp(file.tempfile.path, params[:slot])
         if converted_path && File.exist?(converted_path)
           webp_size = File.size(converted_path)
@@ -106,6 +105,10 @@ class ProfileCosmeticsController < ::ApplicationController
                 upload = candidate
                 converted = true
                 final_size = webp_size
+              else
+                Rails.logger.warn(
+                  "[discourse-profile-cosmetics] UploadCreator WebP refusé : #{candidate.errors.full_messages.join(', ')}"
+                )
               end
             end
           end
@@ -120,6 +123,7 @@ class ProfileCosmeticsController < ::ApplicationController
           )
         end
 
+        file.tempfile.rewind if file.tempfile.respond_to?(:rewind)
         upload =
           ::UploadCreator.new(
             file.tempfile,
@@ -318,83 +322,25 @@ class ProfileCosmeticsController < ::ApplicationController
     max_w, max_h = SLOT_MAX_DIMENSIONS.fetch(slot.to_s, [520, 520])
     output_path = File.join(Dir.tmpdir, "dpc_#{SecureRandom.hex(10)}.webp")
 
-    if (vips_bin = find_executable("vips"))
-      ok =
-        run_with_timeout(
-          vips_bin,
-          "thumbnail",
-          "#{input_path}[n=-1]",
-          "#{output_path}[Q=78,strip]",
-          max_w.to_s,
-          "--height",
-          max_h.to_s,
-          "--size",
-          "down"
-        )
-      return output_path if ok && File.exist?(output_path) && File.size(output_path) > 0
-    end
+    require "vips"
+    image =
+      Vips::Image.thumbnail(
+        "#{input_path}[n=-1]",
+        max_w,
+        height: max_h,
+        size: :down
+      )
+    image.webpsave(output_path, Q: 78)
 
-    if (im_bin = find_executable("magick") || find_executable("convert"))
-      ok =
-        run_with_timeout(
-          im_bin,
-          "-limit", "memory", "256MiB",
-          "-limit", "map", "512MiB",
-          "-limit", "time", "20",
-          "gif:#{input_path}",
-          "-coalesce",
-          "-resize", "#{max_w}x#{max_h}>",
-          "-strip",
-          "-quality", "78",
-          "-define", "webp:method=4",
-          "webp:#{output_path}"
-        )
-      return output_path if ok && File.exist?(output_path) && File.size(output_path) > 0
-    end
-
-    if (g2w_bin = find_executable("gif2webp"))
-      ok =
-        run_with_timeout(
-          g2w_bin,
-          "-q", "78",
-          "-m", "4",
-          "-mixed",
-          input_path,
-          "-o",
-          output_path
-        )
-      return output_path if ok && File.exist?(output_path) && File.size(output_path) > 0
-    end
+    return output_path if File.exist?(output_path) && File.size(output_path) > 0
 
     File.delete(output_path) if File.exist?(output_path)
     nil
-  end
-
-  def find_executable(name)
-    ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).each do |dir|
-      path = File.join(dir, name)
-      return path if File.executable?(path) && !File.directory?(path)
-    end
+  rescue LoadError, StandardError => e
+    Rails.logger.warn(
+      "[discourse-profile-cosmetics] Échec conversion WebP : #{e.class} - #{e.message}"
+    )
+    File.delete(output_path) if output_path && File.exist?(output_path)
     nil
-  end
-
-  def run_with_timeout(*cmd)
-    full_cmd =
-      if (timeout_bin = find_executable("timeout"))
-        [timeout_bin, "25", *cmd]
-      else
-        cmd
-      end
-
-    _stdout, stderr, status = Open3.capture3(*full_cmd)
-    unless status.success?
-      Rails.logger.warn(
-        "[discourse-profile-cosmetics] Échec conversion (#{cmd.first}): #{stderr.to_s.truncate(200)}"
-      )
-    end
-    status.success?
-  rescue => e
-    Rails.logger.warn("[discourse-profile-cosmetics] Erreur conversion (#{cmd.first}): #{e.message}")
-    false
   end
 end
