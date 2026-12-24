@@ -258,9 +258,51 @@ class ProfileCosmeticCatalog
     true
   end
 
+  def self.upload_ids_for_urls(urls)
+    local_urls = urls.map(&:to_s).select { |u| u.start_with?("/uploads/") }.uniq
+    return [] if local_urls.empty?
+
+    sha1s = local_urls.filter_map { |u| u[/([0-9a-f]{40})\.[a-z0-9]+\z/i, 1]&.downcase }.uniq
+    scope = ::Upload.where(url: local_urls)
+    scope = scope.or(::Upload.where(sha1: sha1s)) if sha1s.any?
+    scope.pluck(:id).uniq
+  end
+
+  def self.sync_catalog_upload_references!(items = nil)
+    return unless defined?(::UploadReference) && defined?(::PluginStoreRow)
+
+    row = ::PluginStoreRow.find_by(plugin_name: PLUGIN_NAME, key: STORE_KEY)
+    return if row.blank?
+
+    items ||= all_items(fresh: true)
+    ids = upload_ids_for_urls(items.map { |i| i["url"] })
+    ::UploadReference.ensure_exist!(upload_ids: ids, target: row)
+  rescue => e
+    Rails.logger.warn(
+      "[discourse-profile-cosmetics] Erreur sync UploadReference catalogue : #{e.message}"
+    )
+  end
+
+  def self.sync_user_upload_references!(user)
+    return unless defined?(::UploadReference) && user.present?
+
+    slot_keys = SLOTS.map { |s| "dpc_#{s}" }
+    ::UserCustomField.where(user_id: user.id, name: slot_keys).find_each do |ucf|
+      val = ucf.value.to_s.strip
+      urls = val.start_with?("custom:") ? [val.delete_prefix("custom:").strip] : []
+      ids = upload_ids_for_urls(urls)
+      ::UploadReference.ensure_exist!(upload_ids: ids, target: ucf)
+    end
+  rescue => e
+    Rails.logger.warn(
+      "[discourse-profile-cosmetics] Erreur sync UploadReference user : #{e.message}"
+    )
+  end
+
   def self.save_items!(items)
     cleaned = items.reject { |i| i["is_preset"] }
     PluginStore.set(PLUGIN_NAME, STORE_KEY, cleaned)
+    sync_catalog_upload_references!(cleaned)
     bump_catalog_version!
   end
 
